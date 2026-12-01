@@ -170,10 +170,10 @@ const res = new THREE.Vector2(innerWidth, innerHeight);
 const DU = {uBand: {value: +(new URLSearchParams(location.search).get('band') || 1)}, uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};
 const DOF_GLSL = `uniform float uBand; uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
   // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
-  float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2;
-    // either/or: a line is crisp or handed over to the blur almost entirely (no crisp line inside its own halo)
-    // deeper sharp zone (about +-30% around the focus), then fully soft
-    float far = smoothstep(1.1 * uBand, 2. * uBand, c * uFarB), near = smoothstep(1.1 * uBand, 2. * uBand, -c * uNearB);   // band 1: sharp ~+-40%
+  // EXACTLY the lab's layerWeight() (gpu-network.ts): linear in depth around the focal plane, aperture x 3.2,
+  // a line shares its light between sharp and blurred as it drifts out. ?band= scales it (above 1 = less blur)
+  float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2 / max(uBand, .05);
+    float far = clamp(c * uFarB, 0., 1.), near = clamp(-c * uNearB, 0., 1.);
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
@@ -834,21 +834,10 @@ function frame() {
   ec.needsUpdate = true;
 
   DU.uAp.value += ((mode === 'story' ? .85 : focusStage < 0 ? .35 : .6) - DU.uAp.value) * (1 - Math.exp(-dt * 3));
-  // focus: the attack's head while the story drives the camera; once the viewer takes over (orbit, zoom, a stage),
-  // AUTOFOCUS on what they are looking at: the nearest part of the network inside a small cone around the centre
-  // of the view, so zooming in on a line makes that line sharp (like a camera's centre-point autofocus)
-  let fTo = camera.position.distanceTo(hp);
-  if (!(mode === 'story' && camMode === 'auto')) {
-    fTo = camera.position.distanceTo(controls.target);
-    camera.getWorldDirection(afDir);
-    let best = Infinity, bestOff = .3;                       // the most central thing within ~17 degrees of the view centre
-    const scan = (p) => { afV.subVectors(p, camera.position); const z = afV.dot(afDir); if (z < .5) return;
-      const off = afV.addScaledVector(afDir, -z).length() / z; if (off < bestOff) { bestOff = off; best = z; } };
-    for (let i = 0; i < W.path.pts.length; i += 3) scan(W.path.pts[i]);
-    W.SP.forEach(scan);
-    W.linkPolys.forEach(lp => { for (let i = 0; i < lp.pts.length; i += 4) scan(lp.pts[i]); });
-    if (isFinite(best)) fTo = best;
-  }
+  // focus as in the lab: a focal plane at a fixed share of the distance to what the camera orbits (Deep field
+  // focus 0.35 = a little in front of it). While the story drives the camera that is the attack's head; once you take
+  // over it is the orbit target, so dollying in pulls the focal plane in with you and what you move toward sharpens.
+  const fTo = (mode === 'story' && camMode === 'auto' ? camera.position.distanceTo(hp) : camera.position.distanceTo(controls.target)) * .9;
   DU.uFd.value += (fTo - DU.uFd.value) * (1 - Math.exp(-dt * 4));
   dtNow = dt;
   if (mode === 'story') {

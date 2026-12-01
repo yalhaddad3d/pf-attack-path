@@ -183,13 +183,10 @@ const DOF_GLSL = `uniform float uBand; uniform float uLayer; uniform float uFd; 
   // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
   // thin-lens circle of confusion (1 - F/z), like the Arnold camera, not the lab's linear one: the background
   // softens steadily, the foreground stays crisp until it is really close (calibrated on the render's frames)
-  float layerW(float zv){ float c = (1. - uFd / max(zv, .01)) * uAp / .85;
-    // steep, like the lab's Deep field: a line hands ALL its light to the blur within ~25% past the focus,
-    // so out-of-focus lines are only glow (no crisp line inside it) until you move in close
-    // and no half-and-half: a line is either in focus (crisp) or handed over to the blur almost entirely; the narrow
-    // blend between them is what left a crisp line running through its own halo
-    // deeper sharp zone: crisp from ~0.75x to ~1.35x the focus distance, fully soft by ~0.55x / ~2.2x
-    float far = smoothstep(.33 * uBand, .62 * uBand, c * uFarB), near = smoothstep(.45 * uBand, 1.05 * uBand, -c * uNearB);   // band 1: sharp ~0.7x..1.5x
+  // EXACTLY the lab's layerWeight() (gpu-network.ts): linear in depth around the focal plane, aperture x 3.2,
+  // a line shares its light between sharp and blurred as it drifts out. ?band= scales it (above 1 = less blur)
+  float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2 / max(uBand, .05);
+    float far = clamp(c * uFarB, 0., 1.), near = clamp(-c * uNearB, 0., 1.);
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
@@ -389,12 +386,13 @@ function radialTex() {
 const LABU = {uRes: {value: new THREE.Vector2(1, 1)}, uRefD: {value: 30}};
 function labMat(color, px, alpha, world = 0) {   // world > 0: width in scene units, exactly the render's tube
   const m = new THREE.ShaderMaterial({
-    uniforms: {...DU, ...LABU, uColor: {value: new THREE.Color(color)}, uW: {value: px}, uAlpha: {value: alpha}, uWorld: {value: world}},
+    uniforms: {...DU, ...LABU, uColor: {value: new THREE.Color(color)}, uW: {value: px}, uAlpha: {value: alpha}, uWorld: {value: world}, uCore: {value: new THREE.Color(0xffffff)}, uProf: {value: 0}, uSkip: {value: 0}},
     vertexShader: DOF_GLSL + `attribute vec2 corner; attribute vec3 a0; attribute vec3 a1;
-      uniform vec2 uRes; uniform float uRefD; uniform vec3 uColor; uniform float uW; uniform float uAlpha; uniform float uWorld;
+      uniform vec2 uRes; uniform float uRefD; uniform vec3 uColor; uniform float uW; uniform float uAlpha; uniform float uWorld; uniform float uProf; uniform float uSkip;
       varying vec4 vCol; varying float vSide; varying float vHalf;
       vec2 px(vec4 v){ vec4 c = projectionMatrix * v; return (c.xy / c.w * .5 + .5) * uRes; }
       void main(){
+        if (float(gl_InstanceID) < uSkip) { gl_Position = vec4(2., 2., 2., 1.); return; }   // unlit route stops where the lit tube has reached
         vec4 v0 = modelViewMatrix * vec4(a0, 1.), v1 = modelViewMatrix * vec4(a1, 1.);
         float nz = -.6;                                         // clip to just in front of the camera
         if (v0.z > nz && v1.z > nz) { gl_Position = vec4(2., 2., 2., 1.); return; }
@@ -402,6 +400,7 @@ function labMat(color, px, alpha, world = 0) {   // world > 0: width in scene un
         if (v1.z > nz) v1 = mix(v1, v0, (v1.z - nz) / (v1.z - v0.z));
         vec2 a = px(v0), b = px(v1), dir = b - a; float len = length(dir);
         dir = len > 1e-4 ? dir / len : vec2(1., 0.); vec2 n = vec2(-dir.y, dir.x);
+        if (uProf > 0. && len < .75) { gl_Position = vec4(2., 2., 2., 1.); return; }   // sub-pixel segments drew across the tube as dashes
         float z = -mix(v0.z, v1.z, corner.x);
         float w = uWorld > 0. ? uWorld * projectionMatrix[1][1] * uRes.y * .5 / max(z, .01) : uW * (uRes.y / 1080.) * (uRefD / max(z, .01));
         float cover = clamp(w, 0., 1.), wq = max(w, 1.), h = wq * .5 + .75;
@@ -410,8 +409,16 @@ function labMat(color, px, alpha, world = 0) {   // world > 0: width in scene un
         float fog = 1. - .75 * .92 * clamp((z - uRefD + 4.) / 70., 0., 1.);     // Deep field atmosphere 0.75
         float al = uAlpha * fog * layerW(z) * cover;
         vCol = vec4(uColor * al, al); vSide = corner.y * h; vHalf = wq * .5; }`,
-    fragmentShader: `varying vec4 vCol; varying float vSide; varying float vHalf;
-      void main(){ float a = clamp(vHalf + .5 - abs(vSide), 0., 1.); gl_FragColor = vCol * a; }`,
+    fragmentShader: `varying vec4 vCol; varying float vSide; varying float vHalf; uniform vec3 uCore; uniform float uProf;
+      void main(){ float a = clamp(vHalf + .5 - abs(vSide), 0., 1.);
+        if (uProf > 0.) {
+          // the render's tube, as one line: a hot core that melts into the lime body and fades toward the edge
+          // (Arnold's facing-ratio emission), instead of a white line laid on a lime one
+          float t = 1. - clamp(abs(vSide) / max(vHalf, .5), 0., 1.);
+          float hot = smoothstep(.25, 1., t);                       // white only in the middle, lime shoulders
+          vec3 c = mix(vCol.rgb * 1.3, uCore * vCol.a * uProf, hot);   // uProf = core emission (> 1 pops into the glow)
+          gl_FragColor = vec4(c, vCol.a) * a * (.3 + .7 * pow(t, .5));
+        } else gl_FragColor = vCol * a; }`,
     transparent: true, depthTest: false, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor});
   m.base = alpha; m.opacity = 1;
@@ -452,9 +459,10 @@ function build(net) {
   const path = dense(net.route.map(V));
   const stageD = SP.map(p => { let best = 0, bd = 1e9; path.pts.forEach((q, j) => { const d = q.distanceTo(p); if (d < bd) { bd = d; best = j; } }); return path.cum[best]; });
 
-  makeLine(scene, path.pts, labMat(TUNE.unlit, 0, 1, .12));                          // unlit route, as rendered                 // resting trace (render ROUTE_DIM)
-  const litPath = makeLine(scene, path.pts, labMat(TUNE.body[0], 0, 1, TUNE.body[1])); litPath.geometry.instanceCount = 0;   // lime body (the 0.12 tube)
-  const litCore = makeLine(scene, path.pts, labMat(TUNE.core[0], 0, 1, TUNE.core[1])); litCore.geometry.instanceCount = 0;   // white core
+  const unlitPath = makeLine(scene, path.pts, labMat(TUNE.unlit, 0, 1, .12));                          // unlit route, as rendered                 // resting trace (render ROUTE_DIM)
+  const tubeMat = labMat(TUNE.body[0], 0, 1, TUNE.body[1] * 1.4); tubeMat.uniforms.uCore.value.set(TUNE.core[0]); tubeMat.uniforms.uProf.value = 2.2; tubeMat.blendEquation = THREE.MaxEquation;   // joints overlap without stacking into stripes
+  const litPath = makeLine(scene, path.pts, tubeMat); litPath.geometry.instanceCount = 0; litPath.renderOrder = 2;   // drawn after the unlit route, which was greying it out; the lit tube: core blended into the lime body
+  const litCore = makeLine(scene, path.pts, labMat(TUNE.core[0], 0, 0, TUNE.core[1])); litCore.geometry.instanceCount = 0; litCore.visible = false;
   litCore.renderOrder = 2; litCore.material.depthTest = false;
   const stubs = [];
   STAGES.forEach((s, i) => (s.blocked || []).forEach(b => {
@@ -539,7 +547,7 @@ function build(net) {
   composer.passes.length = 0;
   dof.scene = scene; dof.camera = camera; dof.sharpOnly = [...haze, headPool, ...stagePools];
   composer.addPass(dof); composer.addPass(new OutputPass());   // glow happens inside dof (Arnold-style)
-  W = {packets, linkDots, linkPolys, PK, LKn, LP, hsh, SIG, LSIG, scene, net, STAGES, SP, path, stageD, litPath, litCore, stageCubes, hostCubes, headPool, stagePools, stubs, ridges, hostPts, stagePts, stubEnds, haze, head, stageLab, stubLab, OVER};
+  W = {unlitPath, packets, linkDots, linkPolys, PK, LKn, LP, hsh, SIG, LSIG, scene, net, STAGES, SP, path, stageD, litPath, litCore, stageCubes, hostCubes, headPool, stagePools, stubs, ridges, hostPts, stagePts, stubEnds, haze, head, stageLab, stubLab, OVER};
   buildRail(); buildStory(); stubShown = stubs.map(() => 0); shownD = 0; shownFade = 1;
   document.getElementById('note').textContent = net.note || '';
 }
@@ -614,7 +622,7 @@ const OVERLAY = new URLSearchParams(location.search).has('overlay');   // ?overl
 // look-matching tools: ?t=SECONDS holds the render at that moment; ?live shows the live scene at that same moment
 // (same camera, same story state) instead of the render; ?clean hides the interface
 // live look, tuned against the Arnold render frame by frame (?t=…&live vs ?t=…)
-const TUNE = {haze: false, glow: [.4, 7, .65], body: [0xc4dc52, .13], core: [0xfffff2, .055], dust: .03, link: 0x1c1d1b, host: 0x34362f, unlit: 0x1d1e16, stub: 0x20211d, stage: .5};
+const TUNE = {haze: false, glow: [.32, 4.5, .65], body: [0xc4dc52, .13], core: [0xfffff2, .055], dust: .03, link: 0x1c1d1b, host: 0x34362f, unlit: 0x1d1e16, stub: 0x20211d, stage: .5};
 const QS = new URLSearchParams(location.search), FORCE_LIVE = QS.has('live'), SEEK = QS.has('t') ? +QS.get('t') : null;
 if (QS.has('clean')) document.documentElement.classList.add('clean');
 if (QS.has('tune')) Object.assign(TUNE, JSON.parse(QS.get('tune')));        // e.g. ?tune={"dust":0}
@@ -832,6 +840,7 @@ function frame() {
 
   const n = W.path.cum.findIndex(c => c >= st.d);
   W.litPath.geometry.instanceCount = Math.max(0, (n < 0 ? W.path.pts.length : n) - 1);
+  W.unlitPath.material.uniforms.uSkip.value = fade > .5 ? W.litPath.geometry.instanceCount : 0;   // under the tube it greyed the core into dashes
   W.litPath.material.opacity = fade; W.litPath.material.transparent = fade < 1;
   W.litCore.geometry.instanceCount = W.litPath.geometry.instanceCount;
   {
@@ -887,21 +896,10 @@ function frame() {
   ec.needsUpdate = true;
 
   DU.uAp.value += (.85 - DU.uAp.value) * (1 - Math.exp(-dt * 3));   // Deep field everywhere: away from focus, lines dissolve (zoom in to read them)
-  // focus: the attack's head while the story drives the camera; once the viewer takes over (orbit, zoom, a stage),
-  // AUTOFOCUS on what they are looking at: the nearest part of the network inside a small cone around the centre
-  // of the view, so zooming in on a line makes that line sharp (like a camera's centre-point autofocus)
-  let fTo = camera.position.distanceTo(hp);
-  if (!(mode === 'story' && camMode === 'auto')) {
-    fTo = camera.position.distanceTo(controls.target);
-    camera.getWorldDirection(afDir);
-    let best = Infinity, bestOff = .3;                       // the most central thing within ~17 degrees of the view centre
-    const scan = (p) => { afV.subVectors(p, camera.position); const z = afV.dot(afDir); if (z < .5) return;
-      const off = afV.addScaledVector(afDir, -z).length() / z; if (off < bestOff) { bestOff = off; best = z; } };
-    for (let i = 0; i < W.path.pts.length; i += 3) scan(W.path.pts[i]);
-    W.SP.forEach(scan);
-    W.linkPolys.forEach(lp => { for (let i = 0; i < lp.pts.length; i += 4) scan(lp.pts[i]); });
-    if (isFinite(best)) fTo = best;
-  }
+  // focus as in the lab: a focal plane at a fixed share of the distance to what the camera orbits (Deep field
+  // focus 0.35 = a little in front of it). While the story drives the camera that is the attack's head; once you take
+  // over it is the orbit target, so dollying in pulls the focal plane in with you and what you move toward sharpens.
+  const fTo = (mode === 'story' && camMode === 'auto' ? camera.position.distanceTo(hp) : camera.position.distanceTo(controls.target)) * .9;
   DU.uFd.value += (fTo - DU.uFd.value) * (1 - Math.exp(-dt * 4));
   dtNow = dt;
   if (mode === 'story') {
