@@ -165,7 +165,7 @@ renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => { if (e.key === 'Shift') controls.mouseButtons.LEFT = THREE.MOUSE.PAN; });
 addEventListener('keyup', e => { if (e.key === 'Shift') controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE; });
 const composer = new EffectComposer(renderer);
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .55, .35);  // the lab's glow (Deep field 0.35)
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .15, .2, .6);   // faint, tight, only the brightest: sharp areas stay haze-free
 const res = new THREE.Vector2(innerWidth, innerHeight);
 const DU = {uClear: {value: +(new URLSearchParams(location.search).get('clear') ?? .2)}, uBand: {value: +(new URLSearchParams(location.search).get('band') || 1)}, uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};
 const DOF_GLSL = `uniform float uClear; uniform float uBand; uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
