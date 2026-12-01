@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pathfynder Attack Path v9</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE  quiet authority: precise, calm, hands-on-keyboard.
+   IDEA   a night landscape seen by an operator: ridgelines underfoot, stars above, one attack path cut through the valley.
+   PICTURE full-screen 3D field authored in Houdini (network + ridges + sky), camera directed in Maya.
+   V9     picking a stage (rail, click, arrows) no longer snaps the ignition: it travels forward or retracts to the
+          stage, blocked branches grow in, and a fading reset fades back up.
+   V8     depth of field in the live scene, focused on the attack's head like the render's keyed focus distance.
+   V7     the live scene now matches the render: lines are real-width tubes in world units (route 0.12, core
+          0.05), checkpoints and hosts are real cubes (0.35 / 0.18), a floor light follows the attack, no stars.
+   V6     hands off, the viewer watches the Arnold render (Maya lookdev, real light, haze, lens) with the live
+          labels locked to its camera; grab the view and it crossfades into the live WebGL scene.
+   COLOUR night black, lime only for the attack path and what it touches, greys for everything else.
+   TYPE   Geist / Geist Mono. LAYOUT: canvas full bleed, thin chrome at the edges. */
+:root{--bg:#050605;--ink:#e9ece4;--mute:#8a8f86;--dim:#4b4f49;--lime:#ddf58c;--line:rgba(233,236,228,.12)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
+body{font:15px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;z-index:1}
+#plate{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;background:var(--bg)}
+.src{position:fixed;z-index:5;right:24px;bottom:24px;font:11px/1.4 "Geist Mono",monospace;color:var(--dim);letter-spacing:.04em;
+  display:flex;align-items:center;gap:8px}
+.src i{width:6px;height:6px;background:var(--dim);display:block;transition:background .4s}
+.src.arnold i{background:var(--lime)}.src.arnold{color:var(--mute)}
+.chrome{position:fixed;z-index:5;pointer-events:none}.chrome>*{pointer-events:auto}
+.top{top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:20px 24px}
+.brand{font-size:20px;font-weight:500}
+.brand small{display:block;font:11px/1.4 "Geist Mono",monospace;color:var(--mute);letter-spacing:.04em;margin-top:4px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+button,select{font:12px/1 "Geist Mono",monospace;color:var(--ink);background:rgba(10,11,10,.7);border:1px solid var(--line);
+  padding:0 14px;height:36px;border-radius:999px;cursor:pointer;backdrop-filter:blur(6px)}
+select{padding-right:10px}
+button:hover,select:hover{border-color:rgba(221,245,140,.5)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+button.on{background:var(--lime);color:#0b0c0a;border-color:var(--lime)}
+.corner{position:fixed;width:6px;height:6px;background:var(--lime);z-index:4;opacity:.9}
+.c1{top:12px;left:12px}.c2{top:12px;right:12px}.c3{bottom:12px;left:12px}.c4{bottom:12px;right:12px}
+.rail{bottom:0;left:0;right:0;padding:0 24px 22px;display:flex;justify-content:center}
+.rail ol{list-style:none;margin:0;padding:0;display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
+.rail li button{height:auto;padding:10px 12px 9px;border-radius:2px;display:flex;align-items:center;gap:8px;background:rgba(10,11,10,.6)}
+.rail li button i{width:7px;height:7px;background:var(--dim);display:block;flex:none}
+.rail li.done button i{background:var(--lime)}.rail li.cur button{border-color:var(--lime)}
+.rail li button span{color:var(--mute)}.rail li.done button span{color:var(--ink)}
+#labels{position:fixed;inset:0;pointer-events:none;z-index:3}
+.lab{position:absolute;left:0;top:0;display:flex;align-items:center;gap:10px;white-space:nowrap;transition:opacity .4s}
+.lab .fr{width:var(--s,18px);height:var(--s,18px);border:1px solid var(--dim);display:grid;place-items:center;margin-left:calc(var(--s,18px) / -2);flex:none;transition:border-color .4s}
+.lab .fr b{width:6px;height:6px;background:var(--dim);transition:background .4s}
+.lab .tx{font:11px/1.35 "Geist Mono",monospace;color:var(--mute);letter-spacing:.02em;text-shadow:0 0 8px #000}
+.lab .tx em{font-style:normal;display:block;color:var(--dim)}
+.lab.l{flex-direction:row-reverse}.lab.l .fr{margin-left:0;margin-right:calc(var(--s,18px) / -2)}.lab.l .tx{text-align:right}
+.lab.hit .fr{border-color:var(--lime)}.lab.hit .fr b{background:var(--lime)}
+.lab.hit .tx{color:var(--ink)}.lab.hit .tx em{color:var(--lime)}
+.lab.pulse .fr{animation:pulse 1s ease-out}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(221,245,140,.7)}100%{box-shadow:0 0 0 22px rgba(221,245,140,0)}}
+.lab.blk .tx,.lab.blk .tx em{color:var(--mute)}.lab.blk .fr{width:10px;height:10px;margin-left:-5px;border-color:var(--mute)}.lab.blk .fr b{display:none}
+.lab.blk{--s:10px}.lab.big .fr b{display:none}
+#tip{position:fixed;z-index:6;pointer-events:none;font:11px/1.45 "Geist Mono",monospace;background:rgba(8,9,8,.92);
+  border:1px solid var(--line);padding:8px 10px;color:var(--mute);opacity:0;transition:opacity .15s;white-space:nowrap}
+#tip b{color:var(--ink);font-weight:500}
+#panel{position:fixed;z-index:6;right:24px;top:50%;transform:translateY(-50%);width:min(340px,calc(100vw - 48px));
+  background:rgba(8,9,8,.88);border:1px solid var(--line);padding:22px;backdrop-filter:blur(8px);display:none}
+#panel.show{display:block}
+#panel h2{font-size:24px;line-height:1.1;font-weight:500;margin:6px 0 10px}
+#panel .k{font:11px/1.4 "Geist Mono",monospace;color:var(--lime);letter-spacing:.04em}
+#panel .host{font:12px/1.5 "Geist Mono",monospace;color:var(--mute);margin:0 0 14px}
+#panel p{margin:0 0 12px;color:#c9cdc3}
+#panel ul{margin:0 0 14px;padding:0;list-style:none;font:12px/1.6 "Geist Mono",monospace;color:var(--mute)}
+#panel ul li:before{content:"";display:inline-block;width:6px;height:6px;border:1px solid var(--mute);margin-right:8px;vertical-align:1px}
+#panel .row{display:flex;gap:8px;margin-top:6px}
+.note{position:fixed;z-index:5;left:24px;bottom:24px;font:11px/1.4 "Geist Mono",monospace;color:var(--dim);max-width:240px}
+#load{position:fixed;inset:0;display:grid;place-items:center;font:12px "Geist Mono",monospace;color:var(--mute);z-index:9;transition:opacity .6s}
+@media(max-width:700px){
+  .top{padding:16px;flex-direction:column}.brand{font-size:17px}.btns{justify-content:flex-start}
+  #panel{top:auto;bottom:88px;right:12px;left:12px;transform:none;width:auto;max-height:44vh;overflow:auto}
+  .rail{padding:0 8px 12px}.rail li button{padding:8px 9px}.rail li button span{display:none}
+  .note{display:none}.lab .tx em{display:none}.src{display:none}
+}
+@media(prefers-reduced-motion:reduce){.lab.pulse .fr{animation:none}}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
+<video id="plate" muted loop playsinline preload="auto" aria-hidden="true"></video>
+<div id="load">Loading Houdini network…</div>
+<header class="chrome top">
+  <div class="brand">Pathfynder<small id="sub">ATTACK PATH · V9</small></div>
+  <div class="btns">
+    <button id="bPlay" class="on" aria-pressed="true">Story</button>
+    <button id="bOver">Overview</button>
+    <button id="bGround" class="on" aria-pressed="true">Ground</button>
+  </div>
+</header>
+<div id="labels"></div>
+<div id="tip"></div>
+<aside id="panel" aria-live="polite">
+  <div class="k" id="pK"></div><h2 id="pH"></h2><div class="host" id="pHost"></div>
+  <p id="pP"></p><ul id="pBlk"></ul>
+  <div class="row"><button id="pPrev">Previous</button><button id="pNext">Next</button><button id="pClose">Close</button></div>
+</aside>
+<nav class="chrome rail" aria-label="Attack path stages"><ol id="rail"></ol></nav>
+<div class="note" id="note"></div>
+<div class="src" id="src"><i></i><span>LIVE · WEBGL</span></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {Pass, FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
+import {Line2} from 'three/addons/lines/Line2.js';
+import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
+import {LineGeometry} from 'three/addons/lines/LineGeometry.js';
+{
+const DATA = '../data/';
+const LIME = new THREE.Color(0xddf58c), GREY = new THREE.Color(0x6b6f68), DIM = new THREE.Color(0x2b2e2a);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const V = a => new THREE.Vector3(a[0], a[1], a[2]);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ------------------------------------------------------------------ renderer (built once) */
+const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .1, 1200);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .06; controls.minDistance = 6; controls.maxDistance = 220; controls.maxPolarAngle = 1.5;
+const composer = new EffectComposer(renderer);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .85, .62, .3);   // wide, soft: the Arnold lens bloom
+const res = new THREE.Vector2(innerWidth, innerHeight);
+const ptMat = new THREE.ShaderMaterial({
+  uniforms: {uScale: {value: 1}, uFog: {value: .0062}, uMax: {value: 16}},
+  vertexShader: `attribute float size; attribute vec3 color; attribute float shape;
+    varying vec3 vC; varying float vS; varying float vF; uniform float uScale; uniform float uFog; uniform float uMax;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position,1.); gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp(size * uScale / -mv.z, 2.0, uMax); vC = color; vS = shape; float d = -mv.z; vF = exp(-uFog*uFog*d*d); }`,
+  fragmentShader: `varying vec3 vC; varying float vS; varying float vF;
+    void main(){ vec2 p = gl_PointCoord * 2. - 1.; float m = max(abs(p.x), abs(p.y));
+      if (vS > .5) { if (!(m > .78 || m < .34)) discard; }
+      gl_FragColor = vec4(vC * vF, 1.); }`
+});
+const starMat = ptMat.clone(); starMat.uniforms.uFog.value = 0; starMat.uniforms.uMax.value = 3;
+/* DEPTH OF FIELD, like the render's lens (PF_PLATE_CAM: focus keyed to the attack's head).
+   Renders the scene once with a depth texture, then a 24-tap disc gather sized by each pixel's circle of confusion. */
+class DofPass extends Pass {
+  constructor() {
+    super();
+    this.scene = null; this.camera = null;
+    this.rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1)});
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: {tColor: {value: null}, tDepth: {value: null}, uNear: {value: .1}, uFar: {value: 1200}, uFocus: {value: 20},
+        uAperture: {value: 1.2}, uMaxPx: {value: 9}, uTexel: {value: new THREE.Vector2()}},
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+      fragmentShader: `#include <packing>
+        uniform sampler2D tColor; uniform sampler2D tDepth; uniform float uNear; uniform float uFar; uniform float uFocus;
+        uniform float uAperture; uniform float uMaxPx; uniform vec2 uTexel; varying vec2 vUv;
+        float dist(vec2 uv){ float z = texture2D(tDepth, uv).x; return -perspectiveDepthToViewZ(z, uNear, uFar); }
+        float coc(float d){ return clamp(uAperture * abs(d - uFocus) / max(d, .001), 0., 1.) * uMaxPx; }
+        void main(){
+          float c0 = coc(dist(vUv));
+          vec4 acc = vec4(texture2D(tColor, vUv).rgb, 1.);
+          if (c0 > .5) {
+            for (int i = 1; i < 24; i++) {
+              float fi = float(i), r = sqrt(fi / 24.) * c0, a = fi * 2.39996;
+              vec2 uv = vUv + vec2(cos(a), sin(a)) * r * uTexel;
+              float ci = coc(dist(uv));
+              float w = smoothstep(r - 1., r + 1., max(ci, c0 * .5));   // a sharp pixel does not bleed into a blurred one
+              acc += vec4(texture2D(tColor, uv).rgb * w, w);
+            }
+          }
+          gl_FragColor = vec4(acc.rgb / acc.a, 1.);
+        }`,
+      depthTest: false, depthWrite: false});
+    this.quad = new FullScreenQuad(this.mat);
+  }
+  setSize(w, h) { this.rt.setSize(w, h); this.mat.uniforms.uTexel.value.set(1 / w, 1 / h); this.mat.uniforms.uMaxPx.value = 9 * h / 720; }
+  render(renderer, writeBuffer) {
+    renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(this.scene, this.camera);
+    const u = this.mat.uniforms; u.tColor.value = this.rt.texture; u.tDepth.value = this.rt.depthTexture;
+    u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+  }
+}
+const dof = new DofPass();
+/* ridgelines: grey line work, lit lime only where the attack has already passed */
+// LIGHTS, as in the Arnold plate: one lime point light travelling with the attack (decay 2) and a pool light under
+// every breached checkpoint. Ridges and cubes are shaded by them, the way the render's grey lines catch the light.
+const LIGHT_GLSL = `uniform vec3 uHeadP; uniform float uHeadI; uniform vec3 uPoolP[8]; uniform float uPoolI[8];
+  float lightAt(vec3 p){ vec3 d = p - uHeadP; float L = uHeadI * 5. / (1. + dot(d, d) * .7);
+    for (int i = 0; i < 8; i++) { vec3 e = p - uPoolP[i]; L += uPoolI[i] * 1.4 / (1. + dot(e, e) * 1.2); } return L; }`;
+const lightUniforms = () => ({uHeadP: {value: new THREE.Vector3()}, uHeadI: {value: 0},
+  uPoolP: {value: Array.from({length: 8}, () => new THREE.Vector3(0, -999, 0))}, uPoolI: {value: new Array(8).fill(0)}});
+const LU = lightUniforms();                                // shared by every lit material
+const ridgeMat = new THREE.ShaderMaterial({
+  uniforms: {uHead: {value: 0}, uFog: {value: .0062}, uLime: {value: LIME}, uOn: {value: 1}, uLit: {value: 1}, ...LU},
+  vertexShader: `attribute float w; attribute float edge; attribute float ra;
+    varying float vW; varying float vE; varying float vR; varying float vF; varying vec3 vP; uniform float uFog;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position,1.); gl_Position = projectionMatrix * mv; vP = (modelMatrix * vec4(position,1.)).xyz;
+      vW = w; vE = edge; vR = ra; float d = -mv.z; vF = exp(-uFog*uFog*d*d) * smoothstep(3., 26., d); }`,
+  fragmentShader: LIGHT_GLSL + `uniform float uHead; uniform vec3 uLime; uniform float uOn; uniform float uLit; varying float vW; varying float vE; varying float vR; varying float vF; varying vec3 vP;
+    void main(){ float lit = vW * smoothstep(uHead + 4., uHead - 2., vR) * uLit;
+      float L = lightAt(vP);
+      vec3 c = vec3(.085, .09, .082) * vE                    // grey line work (render: base .6, grey .5, faint emission)
+             + vec3(.62, .78, .36) * L * .07 * vE            // catches the lime lights
+             + uLime * lit * .12 * vE;                       // faint trace where the attack passed
+      gl_FragColor = vec4(c * vF * uOn, 1.); }`
+});
+// cubes: emissive with a facing-ratio core (the render's PLATE_stage / PLATE_host shaders), lit by the same lights
+const cubeMat = new THREE.ShaderMaterial({
+  uniforms: {uFog: {value: .0062}, uCatch: {value: 0}, ...LU},
+  vertexShader: `varying vec3 vC; varying vec3 vN; varying vec3 vV; varying vec3 vP; varying float vF; uniform float uFog;
+    void main(){ mat4 m = modelMatrix * instanceMatrix; vec4 wp = m * vec4(position, 1.); vP = wp.xyz;
+      vN = normalize(mat3(m) * normal); vV = normalize(cameraPosition - wp.xyz);
+      #ifdef USE_INSTANCING_COLOR
+        vC = instanceColor;
+      #else
+        vC = vec3(1.);
+      #endif
+      vec4 mv = viewMatrix * wp; gl_Position = projectionMatrix * mv; float d = -mv.z; vF = exp(-uFog*uFog*d*d); }`,
+  fragmentShader: LIGHT_GLSL + `uniform float uCatch; varying vec3 vC; varying vec3 vN; varying vec3 vV; varying vec3 vP; varying float vF;
+    void main(){ float f = abs(dot(normalize(vN), normalize(vV)));
+      vec3 c = vC * (.35 + .65 * pow(f, 1.5)) + vec3(.62, .78, .36) * lightAt(vP) * uCatch;
+      gl_FragColor = vec4(c * vF, 1.); }`
+});
+
+/* ------------------------------------------------------------------ helpers */
+function oct(a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, ax = Math.abs(dx), az = Math.abs(dz);
+  const diag = Math.min(ax, az), s = (Math.max(ax, az) - diag) / 2;
+  const main = az >= ax ? new THREE.Vector3(0, 0, Math.sign(dz)) : new THREE.Vector3(Math.sign(dx), 0, 0);
+  const p1 = a.clone().addScaledVector(main, s);
+  const p2 = p1.clone().add(new THREE.Vector3(Math.sign(dx) * diag, b.y - a.y, Math.sign(dz) * diag));
+  return [a.clone(), p1, p2, b.clone()].filter((p, i, arr) => i === 0 || p.distanceTo(arr[i - 1]) > 1e-3);
+}
+function dense(pts, step = .25) {
+  const out = [pts[0].clone()], cum = [0]; let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], L = a.distanceTo(b), n = Math.max(1, Math.ceil(L / step));
+    for (let j = 1; j <= n; j++) { out.push(a.clone().lerp(b, j / n)); total += L / n; cum.push(total); }
+  }
+  return {pts: out, cum, total};
+}
+function at(poly, d) {
+  d = THREE.MathUtils.clamp(d, 0, poly.total);
+  let lo = 0, hi = poly.cum.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (poly.cum[m] < d) lo = m; else hi = m; }
+  const t = (d - poly.cum[lo]) / Math.max(poly.cum[hi] - poly.cum[lo], 1e-6);
+  return poly.pts[lo].clone().lerp(poly.pts[hi], t);
+}
+function lineMat(color, width, opacity) {
+  const m = new LineMaterial({color, linewidth: width, transparent: opacity < 1, opacity, worldUnits: false, depthWrite: opacity >= 1, fog: true});
+  m.resolution = res; return m;
+}
+// lines sized in WORLD units, the same as the Houdini tubes the render uses (they thin out with distance)
+function wlineMat(color, width, opacity) {
+  const m = new LineMaterial({color, linewidth: width, transparent: opacity < 1, opacity, worldUnits: true, depthWrite: opacity >= 1, fog: true});
+  m.resolution = res; return m;
+}
+function radialTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, 'rgba(255,255,255,.45)'); g.addColorStop(.6, 'rgba(255,255,255,.1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+}
+function makeLine(scene, pts, mat) {
+  const g = new LineGeometry(); g.setPositions(pts.flatMap(p => [p.x, p.y, p.z]));
+  const l = new Line2(g, mat); l.computeLineDistances(); scene.add(l); return l;
+}
+function makePoints(scene, list, mat = ptMat) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap(o => [o.p.x, o.p.y, o.p.z]), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(list.flatMap(o => [o.c.r, o.c.g, o.c.b]), 3));
+  g.setAttribute('size', new THREE.Float32BufferAttribute(list.map(o => o.s), 1));
+  g.setAttribute('shape', new THREE.Float32BufferAttribute(list.map(o => o.f || 0), 1));
+  const pts = new THREE.Points(g, mat); scene.add(pts); return pts;
+}
+async function getJSON(f) { const r = await fetch(DATA + f, {cache: 'no-cache'}); if (!r.ok) throw new Error(f + ' ' + r.status); return r.json(); }
+
+/* ------------------------------------------------------------------ world (rebuilt per network version) */
+let W = null;   // current world
+const labels = document.getElementById('labels');
+function build(net) {
+  if (W) { W.scene.traverse(o => { o.geometry?.dispose?.(); }); labels.innerHTML = ''; }
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x050605);
+  scene.fog = new THREE.FogExp2(0x050605, .0062);
+  const STAGES = net.stages, SP = STAGES.map(s => V(s.p));
+  const path = dense(net.route.map(V));
+  const stageD = SP.map(p => { let best = 0, bd = 1e9; path.pts.forEach((q, j) => { const d = q.distanceTo(p); if (d < bd) { bd = d; best = j; } }); return path.cum[best]; });
+
+  makeLine(scene, path.pts, wlineMat(0x161b0c, .12, 1));                 // resting trace (render ROUTE_DIM)
+  const litPath = makeLine(scene, path.pts, wlineMat(0x9fd04e, .13, 1)); litPath.geometry.instanceCount = 0;   // lime body
+  const litCore = makeLine(scene, path.pts, wlineMat(0xf4ffd6, .036, 1)); litCore.geometry.instanceCount = 0;   // hot core
+  litCore.renderOrder = 2; litCore.material.depthTest = false;
+  const stubs = [];
+  STAGES.forEach((s, i) => (s.blocked || []).forEach(b => {
+    const poly = dense(b.pts.map(V), .2), line = makeLine(scene, poly.pts, wlineMat(0x262825, .06, 1));   // failed attempt: faint grey
+    line.geometry.instanceCount = 0; stubs.push({stage: i, poly, line, end: V(b.pts[b.pts.length - 1]), label: b.label});
+  }));
+  (net.links || []).forEach(l => makeLine(scene, l.map(V), wlineMat(0x1d1f1c, .024, 1)));
+
+  // ridgelines from Houdini: one LineSegments, per-vertex route glow + route arc length
+  const rp = [], rw = [], re = [], ra = [];
+  const near = (x, z) => { let bi = 0, bd = 1e9; for (let j = 0; j < path.pts.length; j += 2) { const q = path.pts[j], d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd) { bd = d; bi = j; } } return path.cum[bi]; };
+  (net.ridges || []).forEach(r => {
+    const raL = r.pts.map((p, i) => r.w[i] > .03 ? near(p[0], p[2]) : 1e6);
+    for (let i = 0; i < r.pts.length - 1; i++) for (const k of [i, i + 1]) {
+      const p = r.pts[k]; rp.push(p[0], p[1], p[2]); rw.push(r.w[k]); re.push(p[3] ?? 1); ra.push(raL[k]);
+    }
+  });
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+  rg.setAttribute('w', new THREE.Float32BufferAttribute(rw, 1));
+  rg.setAttribute('edge', new THREE.Float32BufferAttribute(re, 1));
+  rg.setAttribute('ra', new THREE.Float32BufferAttribute(ra, 1));
+  const ridges = new THREE.LineSegments(rg, ridgeMat); scene.add(ridges);
+
+  const hosts = net.hosts.map(V);
+  const hostPts = makePoints(scene, hosts.map(p => ({p, c: GREY, s: .3}))); hostPts.visible = false;   // pick targets only
+  const cube = (n, size, catchL) => { const mat = cubeMat.clone(); mat.uniforms = {...cubeMat.uniforms, uCatch: {value: catchL}};
+    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), mat, n); scene.add(m); return m; };
+  const hostCubes = cube(hosts.length, .18, .12), M4 = new THREE.Matrix4(), HOSTC = new THREE.Color(.36, .38, .35);
+  hosts.forEach((p, i) => { hostCubes.setMatrixAt(i, M4.makeTranslation(p.x, p.y, p.z)); hostCubes.setColorAt(i, HOSTC); });
+  const last = STAGES.length - 1;
+  const stagePts = makePoints(scene, SP.map((p, i) => ({p, c: DIM, s: i === last ? 1.1 : .55, f: i === last ? 1 : 0})));
+  stagePts.visible = false;                                               // pick targets only
+  const stageCubes = cube(SP.length, .35, .05);
+  SP.forEach((p, i) => { stageCubes.setMatrixAt(i, M4.makeTranslation(p.x, p.y, p.z)); stageCubes.setColorAt(i, DIM); });
+  const stubEnds = makePoints(scene, stubs.map(s => ({p: s.end, c: DIM, s: .3}))); stubEnds.visible = false;
+  // no stars: the render's sky is clean black
+  // floor light: the render's head light and checkpoint pools on the dark floor
+  let floorY = Infinity; (net.ridges || []).forEach(r => r.pts.forEach(p => { floorY = Math.min(floorY, p[1]); }));
+  floorY = (isFinite(floorY) ? floorY : 0) - .25;
+  const rtex = radialTex();
+  const pool = (size) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({map: rtex,
+    color: LIME, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false}));
+    m.rotation.x = -Math.PI / 2; m.position.y = floorY; scene.add(m); return m; };
+  const headPool = pool(9), stagePools = SP.map(p => { const m = pool(5); m.position.x = p.x; m.position.z = p.z; return m; });
+
+  const hazeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.4, 'rgba(255,255,255,.25)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  const haze = Array.from({length: 34}, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({map: hazeTex, color: LIME,
+    transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false})); scene.add(s); return s; });
+  const head = makePoints(scene, [{p: new THREE.Vector3(), c: new THREE.Color(1.6, 1.8, 1.1), s: .7}]);
+
+  const mkLab = (cls, html) => { const d = document.createElement('div'); d.className = 'lab ' + cls; d.innerHTML = html; labels.appendChild(d); return d; };
+  const stageLab = STAGES.map((s, i) => mkLab(i % 2 ? 'l' : '', `<div class="fr"><b></b></div><div class="tx">${esc(s.host)} · ${esc(s.ip)}<em>${esc(s.k)}</em></div>`));
+  const stubLab = stubs.map(s => mkLab('blk', `<div class="fr"></div><div class="tx">${esc(s.label)}<em>dead end</em></div>`));
+
+  // overview frames the whole route from behind the origin
+  const box = new THREE.Box3().setFromPoints(path.pts), ctr = box.getCenter(new THREE.Vector3());
+  const OVER = {pos: new THREE.Vector3(SP[0].x + 7, 11, SP[0].z + 30), tgt: new THREE.Vector3(ctr.x * .3, -1.5, ctr.z + 6)};
+
+  composer.passes.length = 0;
+  dof.scene = scene; dof.camera = camera;
+  composer.addPass(dof); composer.addPass(bloom); composer.addPass(new OutputPass());
+  W = {scene, net, STAGES, SP, path, stageD, litPath, litCore, stageCubes, hostCubes, headPool, stagePools, stubs, ridges, hostPts, stagePts, stubEnds, haze, head, stageLab, stubLab, OVER};
+  buildRail(); buildStory(); stubShown = stubs.map(() => 0); shownD = 0; shownFade = 1;
+  document.getElementById('note').textContent = net.note || '';
+}
+
+/* ------------------------------------------------------------------ rail, panel, story */
+const rail = document.getElementById('rail'), panel = document.getElementById('panel');
+let railLi = [];
+function buildRail() {
+  rail.innerHTML = W.STAGES.map((s, i) => `<li><button data-i="${i}"><i></i><span>${esc(s.name)}</span></button></li>`).join('');
+  railLi = [...rail.children];
+}
+function showPanel(i) {
+  const s = W.STAGES[i];
+  document.getElementById('pK').textContent = s.k.toUpperCase();
+  document.getElementById('pH').textContent = s.name;
+  document.getElementById('pHost').textContent = `${s.host} · ${s.ip}`;
+  document.getElementById('pP').textContent = s.text;
+  document.getElementById('pBlk').innerHTML = (s.blocked || []).map(b => `<li>${esc(b.label)}</li>`).join('');
+  panel.classList.add('show'); frameOffset();
+}
+function frameOffset() {
+  const w = innerWidth, h = innerHeight;
+  if (!panel.classList.contains('show')) camera.clearViewOffset();
+  else if (w > 700) camera.setViewOffset(w, h, Math.min(190, w * .14), 0, w, h);
+  else camera.setViewOffset(w, h, 0, h * .2, w, h);
+}
+const SPEED = 15, HOLD = 1.1, IDLE = 3, LIT_HOLD = 1.2, DIM_T = 1.4, RETURN_T = 3.4, BLEND_T = 1.8;
+// The STORY and the CAMERA run independently:
+//   story  play -> hold (lit 1.2 s) -> rewind (dims 1.4 s, 3.4 s total) -> play ...   never waits for the viewer
+//   camera auto (your Maya move) <-> user (orbit, any time) -> back to auto 3 s after letting go, eased over 1.8 s
+let events = [], END_T = 10;   // END_T: when the attack reaches the data
+function buildStory() {
+  events = []; let tt = 1.2;
+  for (let i = 1; i < W.STAGES.length; i++) {
+    const dur = (W.stageD[i] - W.stageD[i - 1]) / SPEED;
+    events.push({type: 'move', from: W.stageD[i - 1], to: W.stageD[i], t0: tt, t1: tt + dur}); tt += dur;
+    events.push({type: 'hold', stage: i, t0: tt, t1: tt + HOLD}); tt += HOLD;
+  }
+  END_T = tt;
+}
+function stateAt(t) {
+  let d = 0, reached = 0;
+  for (const e of events) {
+    if (t < e.t0) break;
+    if (e.type === 'move') { const k = Math.min((t - e.t0) / (e.t1 - e.t0), 1); d = e.from + (e.to - e.from) * (k * k * (3 - 2 * k)); }
+    else { d = W.stageD[e.stage]; reached = e.stage; }
+  }
+  const lastI = W.STAGES.length - 1;
+  if (d >= W.stageD[lastI] - 1e-3) reached = lastI;
+  const stubK = [], stubAge = [];
+  W.stubs.forEach(s => { const ev = events.find(e => e.type === 'hold' && e.stage === s.stage);
+    stubK.push(ev ? THREE.MathUtils.clamp((t - ev.t0) / (HOLD * .7), 0, 1) : 0); stubAge.push(ev ? t - ev.t0 - HOLD * .7 : -1); });
+  return {d, reached, stubK, stubAge};
+}
+let shownD = 0, shownFade = 1, stubShown = [];
+function stateForD(d) {      // the scene state for an ignition that has reached distance d
+  let reached = 0;
+  W.stageD.forEach((sd, i) => { if (d >= sd - .02) reached = i; });
+  return {d, reached, stubK: W.stubs.map(s => d >= W.stageD[s.stage] - .02 ? 1 : 0),
+          stubAge: W.stubs.map(s => s.stage === focusStage ? 0 : 99)};
+}
+function stateForStage(i) {
+  return {d: W.stageD[i], reached: i, stubK: W.stubs.map(s => s.stage <= i ? 1 : 0), stubAge: W.stubs.map(s => s.stage === focusStage ? 0 : 99)};
+}
+
+/* ------------------------------------------------------------------ Arnold plate (video) */
+// PLATE = {fps, frames, hfov, timing, cam: [[px,py,pz,qx,qy,qz,qw], ...]} rendered in Maya/Arnold on the same story clock.
+// While it shows, the story clock IS the video clock and the camera IS the render camera, so labels and picking sit
+// exactly on the rendered nodes. The WebGL canvas fades out above it; it fades back the moment the viewer grabs the view.
+let PLATE = null, plateReady = false, plateK = 0, groundOn = true;
+const OVERLAY = new URLSearchParams(location.search).has('overlay');   // ?overlay: live scene at 50% over the render (alignment check)
+const video = document.getElementById('plate'), srcTag = document.getElementById('src');
+let vMedia = 0, vWall = 0;                              // last presented video frame time + when (for smooth sync)
+if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+  const tick = (now, meta) => { vMedia = meta.mediaTime; vWall = now; video.requestVideoFrameCallback(tick); };
+  video.requestVideoFrameCallback(tick);
+}
+function videoTime() {
+  const dur = video.duration || 1, ct = video.currentTime;
+  if (!vWall || video.paused || video.seeking) return ct % dur;
+  // between decoded frames, extrapolate from the last presented frame (smooth); resync if it drifts (seek, stall)
+  let t = vMedia + (performance.now() - vWall) / 1000;
+  const drift = Math.abs(((t - ct) % dur + dur * 1.5) % dur - dur * .5);
+  if (drift > .2) { t = ct; }
+  return ((t % dur) + dur) % dur;
+}
+function plateVfov() {      // object-fit: cover crops the 16:9 render symmetrically; match the visible part
+  const hf = THREE.MathUtils.degToRad(PLATE.hfov), a = Math.max(camera.aspect, PLATE.aspect);
+  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hf / 2) / a));
+}
+function platePose(t) {
+  const F = PLATE.cam, f = THREE.MathUtils.clamp(t * PLATE.fps, 0, F.length - 1), i = Math.floor(f), k = f - i;
+  const a = F[i], b = F[Math.min(i + 1, F.length - 1)];
+  return {p: new THREE.Vector3(a[0], a[1], a[2]).lerp(new THREE.Vector3(b[0], b[1], b[2]), k),
+          q: new THREE.Quaternion(a[3], a[4], a[5], a[6]).slerp(new THREE.Quaternion(b[3], b[4], b[5], b[6]), k),
+          vfov: plateVfov(), direct: true};
+}
+function plateWanted() {
+  return PLATE && plateReady && groundOn && mode === 'story' && camera.aspect >= 1 && !reduce;
+}
+
+/* ------------------------------------------------------------------ camera: Maya-directed or orbit */
+let CAM = null;   // {hfov, frames: [[px,py,pz,qx,qy,qz,qw,hfov], ...]}
+function mayaPose(frac) {
+  const F = CAM.frames, f = THREE.MathUtils.clamp(frac, 0, 1) * (F.length - 1), i = Math.floor(f), k = f - i;
+  const a = F[i], b = F[Math.min(i + 1, F.length - 1)];
+  const p = new THREE.Vector3(a[0], a[1], a[2]).lerp(new THREE.Vector3(b[0], b[1], b[2]), k);
+  const q = new THREE.Quaternion(a[3], a[4], a[5], a[6]).slerp(new THREE.Quaternion(b[3], b[4], b[5], b[6]), k);
+  const hf = a[7] + (b[7] - a[7]) * k;
+  return {p, q, vfov: THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(hf) / 2) / camera.aspect))};
+}
+let mode = 'story', storyT = 0, focusStage = -1, lastHit = -1, fly = null, idle = 0;
+let phase = 'play', phaseT = 0, lastTouch = 0;   // story phases: play -> hold -> rewind -> play
+let camMode = 'auto', blend = null, dragging = false, rewindFrom = null;
+let camS = null, lookS = null, wS = 0, ret = null; // smoothed camera, smoothed look point, smoothed steer weight
+const UP = new THREE.Vector3(0, 1, 0), probe = new THREE.PerspectiveCamera();
+/* Your Maya move, with two safeguards so the attack never leaves the frame:
+   1. the camera stays at least 11 units behind the attack's head (soft limit, no visible snap)
+   2. when the head drifts toward the frame edge, the view turns toward it, only as much as needed */
+function followPose(frac, head, ahead) {
+  const pose = mayaPose(frac);
+  const c = head.z + 11, sft = 3;
+  pose.p.z = c + sft * Math.log1p(Math.exp((pose.p.z - c) / sft));
+  probe.position.copy(pose.p); probe.quaternion.copy(pose.q); probe.fov = pose.vfov; probe.aspect = camera.aspect;
+  probe.updateProjectionMatrix(); probe.updateMatrixWorld();
+  const n = head.clone().project(probe);
+  const off = n.z > 1 ? 1 : Math.max(Math.abs(n.x), Math.abs(n.y) * 1.2);
+  const w = THREE.MathUtils.smoothstep(off, .35, .85);
+  // the steering weight and the point it steers to are eased over time, so corners in the route
+  // never jerk the view (the look point used to jump at every 45 degree turn)
+  const look = head.clone().lerp(ahead, .5);
+  if (!lookS) { lookS = look.clone(); wS = w; }
+  const k = 1 - Math.exp(-(dtNow || .016) * 2.2);
+  lookS.lerp(look, k); wS += (w - wS) * k;
+  if (wS > .001) {
+    const q2 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pose.p, lookS, UP));
+    pose.q.slerp(q2, wS);
+  }
+  return pose;
+}
+let dtNow = .016;
+/* final camera smoothing: critically damped follow of the target pose (removes any frame-to-frame shake) */
+function smoothCam(target, dt, rate = 6) {
+  if (!camS) camS = {p: target.p.clone(), q: target.q.clone()};
+  const a = 1 - Math.exp(-dt * rate);
+  camS.p.lerp(target.p, a); camS.q.slerp(target.q, a);
+  camera.position.copy(camS.p); camera.quaternion.copy(camS.q);
+}
+function flyTo(pos, tgt, dur = 1.4) { fly = {p0: camera.position.clone(), t0: controls.target.clone(), p1: pos.clone(), t1: tgt.clone(), s: performance.now(), dur: reduce ? .01 : dur}; }
+function stageView(i) {
+  const SP = W.SP, p = SP[i], nxt = SP[Math.min(i + 1, SP.length - 1)], prv = SP[Math.max(i - 1, 0)];
+  const fwd = (i < SP.length - 1 ? nxt.clone().sub(p) : p.clone().sub(prv)).setY(0).normalize();
+  const side = new THREE.Vector3(-fwd.z, 0, fwd.x);
+  return {pos: p.clone().addScaledVector(fwd, -11).addScaledVector(side, 3.5).add(new THREE.Vector3(0, 4.5, 0)),
+          tgt: i < SP.length - 1 ? p.clone().lerp(nxt, .35) : p.clone()};
+}
+const baseFov = () => camera.aspect < 1 ? 64 : 38;   // tall phone screens get a wider lens
+function releaseMaya() { camera.fov = baseFov(); camera.updateProjectionMatrix(); controls.enabled = true; }
+function focus(i) { mode = 'focus'; focusStage = i; camMode = 'user'; setPlay(false, true); releaseMaya(); const v = stageView(i); flyTo(v.pos, v.tgt); showPanel(i); }
+function overview() { panel.classList.remove('show'); frameOffset(); focusStage = -1; releaseMaya(); flyTo(W.OVER.pos, W.OVER.tgt, 1.6); }
+function setPlay(on, quiet) {
+  const b = document.getElementById('bPlay'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  if (on) { mode = 'story'; storyT = 0; lastHit = -1; phase = 'play'; panel.classList.remove('show'); frameOffset(); focusStage = -1;
+    if (PLATE && plateReady) { video.currentTime = 0; vWall = 0; video.play().catch(() => {}); }
+    fly = null; startBlend(); }
+}
+rail.addEventListener('click', e => { const b = e.target.closest('button'); if (b) focus(+b.dataset.i); });
+document.getElementById('bPlay').onclick = () => setPlay(mode !== 'story');
+document.getElementById('bOver').onclick = () => { if (mode === 'story') setPlay(false, true); mode = 'focus'; overview(); };
+document.getElementById('bGround').onclick = e => { const on = !e.currentTarget.classList.contains('on');
+  e.currentTarget.classList.toggle('on', on); e.currentTarget.setAttribute('aria-pressed', on); W.ridges.visible = on; groundOn = on; };
+document.getElementById('pPrev').onclick = () => focus(Math.max(0, focusStage - 1));
+document.getElementById('pNext').onclick = () => focus(Math.min(W.STAGES.length - 1, focusStage + 1));
+document.getElementById('pClose').onclick = overview;
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT') return;
+  if (e.key === 'ArrowRight') focus(Math.min(W.STAGES.length - 1, Math.max(focusStage, -1) + 1));
+  if (e.key === 'ArrowLeft') focus(Math.max(0, focusStage - 1));
+  if (e.key === 'Escape') overview();
+});
+
+/* hover + click */
+const ray = new THREE.Raycaster(); ray.params.Points.threshold = .7;
+const mouse = new THREE.Vector2(), tip = document.getElementById('tip'); let downAt = null;
+renderer.domElement.addEventListener('pointerdown', e => downAt = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!W) return;
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  const hS = ray.intersectObject(W.stagePts)[0], hH = ray.intersectObject(W.hostPts)[0]; let html = '';
+  if (hS) { const s = W.STAGES[hS.index]; html = `<b>${esc(s.host)}</b> · ${esc(s.ip)}<br>${esc(s.k)} · click to open`; }
+  else if (hH) { const i = hH.index; html = `<b>HOST-${(0x1a0 + i * 7).toString(16).toUpperCase()}</b> · 10.13.${(i * 37) % 250}.${(i * 91) % 250}<br>not on this path`; }
+  tip.innerHTML = html; tip.style.opacity = html ? 1 : 0;
+  tip.style.transform = `translate(${Math.min(e.clientX + 14, innerWidth - 240)}px,${e.clientY + 14}px)`;
+  renderer.domElement.style.cursor = hS ? 'pointer' : '';
+});
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!W || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+  const h = ray.intersectObject(W.stagePts)[0]; if (h) focus(h.index);
+});
+controls.addEventListener('start', () => {
+  idle = -4; fly = null; lastTouch = performance.now(); dragging = true;
+  if (mode === 'story') { camMode = 'user'; blend = null; camS = null; }   // the story keeps playing underneath
+});
+controls.addEventListener('end', () => { lastTouch = performance.now(); dragging = false; });   // idle counts from when the viewer lets go
+function startBlend() { camMode = 'blend'; blend = {p: camera.position.clone(), q: camera.quaternion.clone(), f: camera.fov, t: 0}; }
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; if (!(mode === 'story' && CAM)) camera.fov = baseFov(); camera.updateProjectionMatrix(); res.set(innerWidth, innerHeight);
+  const sc = innerHeight * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(38 / 2)));
+  ptMat.uniforms.uScale.value = sc; starMat.uniforms.uScale.value = sc; ptMat.uniforms.uMax.value = 15 * renderer.getPixelRatio();
+  frameOffset();
+}
+addEventListener('resize', resize); resize();
+
+/* ------------------------------------------------------------------ frame */
+const clock = new THREE.Clock(), tmp = new THREE.Vector3(), tmpC = new THREE.Color();
+// the frame square brackets the cube at its on-screen size (cube + its glow), and the text sits outside it,
+// so a close-up checkpoint never has text printed over it
+function place(el, p, size = 0) {
+  tmp.copy(p).project(camera);
+  const on = tmp.z < 1 && Math.abs(tmp.x) < 1.15 && Math.abs(tmp.y) < 1.15;
+  el.style.opacity = on ? (el.dataset.o ?? 1) : 0;
+  let half = 9;
+  if (on && size) {
+    const px = size * 1.5 / Math.max(camera.position.distanceTo(p), .01) * (innerHeight / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const sq = Math.round(THREE.MathUtils.clamp(px + 12, 18, 180)); half = sq / 2;
+    if (el._sq !== sq) { el._sq = sq; el.style.setProperty('--s', sq + 'px'); el.classList.toggle('big', sq > 30); }
+  }
+  if (on) { const x = (tmp.x * .5 + .5) * innerWidth, y = (-tmp.y * .5 + .5) * innerHeight - half;
+    el.style.transform = el.classList.contains('l') ? `translate(calc(${x}px - 100%),${y}px)` : `translate(${x}px,${y}px)`; }
+}
+function frame() {
+  requestAnimationFrame(frame);
+  if (!W) return;
+  const dt = Math.min(clock.getDelta(), .05);
+  let st, fade = 1;
+  const usePlate = plateWanted();
+  if (mode === 'story' && usePlate) {
+    // the video drives the story: same timing as the render (play -> hold -> rewind)
+    const t = videoTime(), Tm = PLATE.timing;
+    if (t < Tm.end) { if (phase !== 'play') { lastHit = -1; lookS = null; } phase = 'play'; storyT = t; }
+    else if (t < Tm.end + Tm.lit_hold) { phase = 'hold'; storyT = END_T; phaseT = t - Tm.end; }
+    else { phase = 'rewind'; storyT = END_T; phaseT = t - Tm.end - Tm.lit_hold; fade = 1 - THREE.MathUtils.smoothstep(phaseT, 0, DIM_T); }
+    st = stateAt(storyT);
+  } else if (mode === 'story') {
+    if (phase === 'play') {
+      storyT += dt;
+      if (storyT >= END_T) { phase = 'hold'; phaseT = 0; storyT = END_T; }      // the attack lands on the data
+    } else if (phase === 'hold') {
+      phaseT += dt;
+      if (phaseT >= LIT_HOLD) { phase = 'rewind'; phaseT = 0; rewindFrom = null; }
+    } else if (phase === 'rewind') {                   // ignition dims, the auto camera glides home, then it ignites again
+      phaseT += dt;
+      fade = 1 - THREE.MathUtils.smoothstep(phaseT, 0, DIM_T);
+      if (phaseT >= RETURN_T) { phase = 'play'; storyT = 0; lastHit = -1; fade = 1; lookS = null; }
+    }
+    st = stateAt(storyT);
+  } else {
+    // stage picked: the ignition TRAVELS to it (forward or back) instead of snapping
+    const target = W.stageD[focusStage < 0 ? W.STAGES.length - 1 : focusStage];
+    shownD += (target - shownD) * (1 - Math.exp(-dt * 2.6));
+    if (Math.abs(target - shownD) < .02) shownD = target;
+    st = stateForD(shownD);
+  }
+  // ignition brightness eases too (a pick during the fading reset brings it back up smoothly)
+  const ease = (cur, to, rate) => { const v = cur + (to - cur) * (1 - Math.exp(-dt * rate)); return Math.abs(to - v) < .01 ? to : v; };
+  if (mode === 'story') { shownFade = fade; shownD = st.d; W.stubs.forEach((s, j) => { stubShown[j] = st.stubK[j]; }); }
+  else { shownFade = ease(shownFade, fade, 3); W.stubs.forEach((s, j) => { stubShown[j] = ease(stubShown[j], st.stubK[j], 3.5); }); }
+  fade = shownFade;
+  st.stubK = stubShown.slice();
+
+  const n = W.path.cum.findIndex(c => c >= st.d);
+  W.litPath.geometry.instanceCount = Math.max(0, (n < 0 ? W.path.pts.length : n) - 1);
+  W.litPath.material.opacity = fade; W.litPath.material.transparent = fade < 1;
+  W.litCore.geometry.instanceCount = W.litPath.geometry.instanceCount;
+  W.litCore.material.opacity = fade; W.litCore.material.transparent = true;
+  ridgeMat.uniforms.uHead.value = st.d; ridgeMat.uniforms.uLit.value = fade;   // ridge glow dims with the ignition
+  const hp = at(W.path, st.d);
+  W.head.geometry.attributes.position.setXYZ(0, hp.x, hp.y, hp.z); W.head.geometry.attributes.position.needsUpdate = true;
+  W.head.visible = false;                                                // the render has light, not a marker
+  LU.uHeadP.value.set(hp.x, hp.y + .35, hp.z); LU.uHeadI.value = fade * THREE.MathUtils.smoothstep(st.d, 0, .5);
+  W.headPool.position.x = hp.x; W.headPool.position.z = hp.z; W.headPool.material.opacity = .1 * fade * (st.d > .01 ? 1 : 0);
+  W.haze.forEach((s, i) => { const back = i * .9, k = Math.max(0, 1 - back / 38);
+    s.position.copy(at(W.path, st.d - back)); s.scale.setScalar(.5 + i * .07); s.material.opacity = (st.d - back > 0 ? .04 * k * k : 0) * fade; });
+  const sc = W.stagePts.geometry.attributes.color, ec = W.stubEnds.geometry.attributes.color;
+  W.STAGES.forEach((s, i) => {
+    const on = i <= st.reached && st.d >= W.stageD[i] - .01;
+    const k = on ? fade : 0;                           // breached stages cool back down during the reset
+    sc.setXYZ(i, DIM.r + (LIME.r * 1.4 - DIM.r) * k, DIM.g + (LIME.g * 1.4 - DIM.g) * k, DIM.b + (LIME.b * 1.4 - DIM.b) * k);
+    W.stageCubes.setColorAt(i, tmpC.setRGB(.05 + (1.25 - .05) * k, .055 + (1.35 - .055) * k, .045 + (.95 - .045) * k));
+    W.stagePools[i].material.opacity = .05 * k;
+    if (i < 8) { LU.uPoolP.value[i].set(W.SP[i].x, W.SP[i].y - .2, W.SP[i].z); LU.uPoolI.value[i] = k; }
+    W.stageLab[i].classList.toggle('hit', on && fade > .5);
+    railLi[i]?.classList.toggle('done', on && fade > .5); railLi[i]?.classList.toggle('cur', i === (mode === 'story' ? st.reached : focusStage));
+    if (on && i > lastHit && mode === 'story') { lastHit = i; W.stageLab[i].classList.remove('pulse'); void W.stageLab[i].offsetWidth; W.stageLab[i].classList.add('pulse'); }
+  });
+  sc.needsUpdate = true; W.stageCubes.instanceColor.needsUpdate = true;
+  W.stubs.forEach((s, i) => { const k = st.stubK[i]; s.line.geometry.instanceCount = Math.floor((s.poly.pts.length - 1) * k);
+    s.line.material.opacity = .55 * fade; const c = k >= 1 ? GREY : DIM; ec.setXYZ(i, c.r, c.g, c.b);
+    W.stubLab[i].dataset.o = k >= 1 && st.stubAge[i] < 2.6 ? .85 * fade : 0; });
+  ec.needsUpdate = true;
+
+  dof.mat.uniforms.uFocus.value += ((mode === 'story' ? camera.position.distanceTo(hp) : camera.position.distanceTo(controls.target)) - dof.mat.uniforms.uFocus.value) * (1 - Math.exp(-dt * 4));
+  dtNow = dt;
+  if (mode === 'story') {
+    // where the camera WOULD be: your Maya move (kept on the attack), or the glide home while rewinding
+    let auto;
+    const homePose = () => CAM ? mayaPose(0) : {p: W.OVER.pos.clone(),
+      q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(W.OVER.pos, W.OVER.tgt, UP)), vfov: baseFov()};
+    if (usePlate) {
+      auto = platePose(videoTime());
+    } else if (phase === 'rewind') {
+      if (!rewindFrom) rewindFrom = camS ? {p: camS.p.clone(), q: camS.q.clone(), f: camera.fov} : {p: camera.position.clone(), q: camera.quaternion.clone(), f: camera.fov};
+      const k = THREE.MathUtils.smootherstep(Math.min(phaseT / RETURN_T, 1), 0, 1), h = homePose();
+      auto = {p: rewindFrom.p.clone().lerp(h.p, k), q: rewindFrom.q.clone().slerp(h.q, k), vfov: rewindFrom.f + (h.vfov - rewindFrom.f) * k, direct: true};
+    } else if (CAM) {
+      auto = followPose(st.d / W.path.total, at(W.path, st.d), at(W.path, st.d + 8));
+    } else auto = homePose();
+
+    if (camMode === 'auto') {
+      if (auto.direct) { camera.position.copy(auto.p); camera.quaternion.copy(auto.q); camS = {p: auto.p.clone(), q: auto.q.clone()}; }
+      else smoothCam(auto, dt);
+      if (Math.abs(camera.fov - auto.vfov) > .01) { camera.fov = auto.vfov; camera.updateProjectionMatrix(); frameOffset(); }
+      // orbit pivot sits on the attack's head, so grabbing the view orbits around the action
+      controls.target.copy(camera.position).add(new THREE.Vector3(0, 0, -Math.max(camera.position.distanceTo(hp), 4)).applyQuaternion(camera.quaternion));
+    } else if (camMode === 'user') {
+      controls.update();
+      if (!dragging && performance.now() - lastTouch > IDLE * 1000) startBlend();   // hands off: ease back into the move
+    } else if (camMode === 'blend') {
+      blend.t += dt;
+      const k = THREE.MathUtils.smootherstep(Math.min(blend.t / BLEND_T, 1), 0, 1);
+      camera.position.lerpVectors(blend.p, auto.p, k);
+      camera.quaternion.copy(blend.q).slerp(auto.q, k);
+      const f = blend.f + (auto.vfov - blend.f) * k;
+      if (Math.abs(camera.fov - f) > .01) { camera.fov = f; camera.updateProjectionMatrix(); }
+      if (k >= 1) { camMode = 'auto'; camS = {p: auto.p.clone(), q: auto.q.clone()}; blend = null; }
+    }
+  } else {
+    if (fly) {
+      const k = Math.min((performance.now() - fly.s) / (fly.dur * 1000), 1), e = k < .5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+      camera.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.t0, fly.t1, e); if (k >= 1) fly = null;
+    } else if (!reduce) { idle += dt; if (idle > 0) { const off = camera.position.clone().sub(controls.target);
+      off.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(clock.elapsedTime * .12) * .00035); camera.position.copy(controls.target).add(off); } }
+    controls.update();
+  }
+  // crossfade: the render shows only while the camera is exactly on the render camera
+  const showPlate = usePlate && camMode === 'auto';
+  plateK += ((showPlate ? 1 : 0) - plateK) * (1 - Math.exp(-dt * (showPlate ? 5 : 9)));
+  if (!showPlate && plateK < .002) plateK = 0;
+  if (showPlate && plateK > .998) plateK = 1;
+  renderer.domElement.style.opacity = OVERLAY ? (plateK > 0 ? .5 : 1) : (1 - plateK).toFixed(3);
+  video.style.visibility = PLATE && plateReady && (plateK > 0 || usePlate) ? 'visible' : 'hidden';
+  srcTag.classList.toggle('arnold', plateK > .5);
+  srcTag.lastChild.textContent = plateK > .5 ? 'ARNOLD RENDER · MAYA' : 'LIVE · WEBGL';
+  camera.updateMatrixWorld();
+  W.stageLab.forEach((el, i) => place(el, W.SP[i], .35));
+  W.stubLab.forEach((el, i) => place(el, W.stubs[i].end));
+  if (plateK < 1 || OVERLAY) composer.render();
+}
+
+/* ------------------------------------------------------------------ load: manifest -> network + camera */
+let manifest = {networks: [], cameras: []};
+async function loadNet(entry) {
+  const net = await getJSON(entry.file); build(net);
+  camera.position.set(0, 40, 70); controls.target.copy(W.OVER.tgt);
+  if (!CAM) flyTo(W.OVER.pos, W.OVER.tgt, reduce ? .01 : 2.4);
+  mode = 'story'; storyT = 0; lastHit = -1; setPlay(true);
+  if (PLATE) { camMode = 'auto'; blend = null; camS = null; }
+}
+(async () => {
+  try {
+    manifest = await getJSON('manifest.json');
+    // always the newest Houdini network and the newest Maya camera
+    const net = [...manifest.networks].sort((a, b) => b.v - a.v)[0];
+    const cam = [...(manifest.cameras || [])].sort((a, b) => b.v - a.v)[0];
+    if (cam) CAM = await getJSON(cam.file);
+    const plate = [...(manifest.plates || [])].sort((a, b) => b.v - a.v)[0];
+    if (plate && !reduce) {
+      try {
+        PLATE = await getJSON(plate.file);
+        video.src = DATA + (PLATE.video || plate.video);
+        video.addEventListener('error', () => { PLATE = null; plateReady = false; }, {once: true});
+        video.addEventListener('playing', () => { plateReady = true; }, {once: true});
+        video.play().catch(() => { plateReady = false; });     // autoplay refused: stay live
+      } catch (e) { PLATE = null; }
+    }
+    await loadNet(net);
+    document.getElementById('load').style.opacity = 0;
+    setTimeout(() => document.getElementById('load').remove(), 700);
+  } catch (err) {
+    document.getElementById('load').textContent = 'Could not load the network data (' + err.message + '). Serve this folder over http.';
+  }
+})();
+window.__pf = () => ({mode, camMode, phase, plateReady, plateK: +plateK.toFixed(3), dragging, blend: blend && +blend.t.toFixed(2)});   // console debug
+frame();
+}
+</script>
+</body>
+</html>
