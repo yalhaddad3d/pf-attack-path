@@ -18,7 +18,10 @@
    V9     picking a stage (rail, click, arrows) no longer snaps the ignition: it travels forward or retracts to the
           stage, blocked branches grow in, and a fading reset fades back up.
    V8     depth of field in the live scene, focused on the attack's head like the render's keyed focus distance.
-   V6     live scene matched to the Arnold render (pf-float-02): signals are the same bead comets on the same clock
+   V6     (pf-float-03) live scene re-matched frame by frame against the render (?t=…&live vs ?t=…&clean): pure black,
+          Arnold-style glow (threshold + one Gaussian, no UnrealBloom haze), lines at the render's tube widths in
+          scene units, thin-lens depth of field, render-matched colours. Plate v006.
+          live scene matched to the Arnold render (pf-float-02): signals are the same bead comets on the same clock
           (the video's), lit route = lime body with a white core at the tube's width, darker unlit lines, grey
           hosts, softer near blur. Plate v005 = the re-render (aperture 1.0, rendered signals).
           travelling dots stay live on top of the render (screen-blended), so the render has them too.
@@ -106,6 +109,7 @@ button.on{background:var(--lime);color:#0b0c0a;border-color:var(--lime)}
   .note{display:none}.lab .tx em{display:none}.src{display:none}
 }
 @media(prefers-reduced-motion:reduce){.lab.pulse .fr{animation:none}}
+html.clean #labels,html.clean .chrome,html.clean .corner,html.clean header,html.clean .top,html.clean .rail,html.clean #rail,html.clean .note,html.clean .src,html.clean #panel,html.clean .brand,html.clean nav,html.clean .bar{display:none!important}
 </style>
 <script type="importmap">
 {"imports":{
@@ -172,13 +176,15 @@ renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => { if (e.key === 'Shift') controls.mouseButtons.LEFT = THREE.MOUSE.PAN; });
 addEventListener('keyup', e => { if (e.key === 'Shift') controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE; });
 const composer = new EffectComposer(renderer);
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .55, .35);  // the lab's glow (Deep field 0.35)
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .22, .3, .35);  // the lab's glow (Deep field 0.35)
 const res = new THREE.Vector2(innerWidth, innerHeight);
-const DU = {uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: .5}, uFarB: {value: 1}};   // near blur halved: the Arnold lens keeps the foreground crisper
+const DU = {uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};   // the Arnold render blurs the foreground strongly too
 const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
   // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
-  float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2;
-    float far = clamp(c * uFarB, 0., 1.), near = clamp(-c * uNearB, 0., 1.);
+  // thin-lens circle of confusion (1 - F/z), like the Arnold camera, not the lab's linear one: the background
+  // softens steadily, the foreground stays crisp until it is really close (calibrated on the render's frames)
+  float layerW(float zv){ float c = (1. - uFd / max(zv, .01)) * uAp / .85;
+    float far = clamp(c * 1.5 * uFarB, 0., 1.), near = clamp(-c * .6 * uNearB, 0., 1.);
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
@@ -224,6 +230,16 @@ class DofPass extends Pass {
     this.S = new THREE.WebGLRenderTarget(1, 1, o);
     this.F = new THREE.WebGLRenderTarget(1, 1, o); this.N = new THREE.WebGLRenderTarget(1, 1, o);
     this.A = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, depthBuffer: false});
+    // glow like Arnold's lens-effects bloom: only what is brighter than the threshold, one Gaussian, added back
+    // (three's UnrealBloom spreads a lift over the whole black background; the render has none)
+    this.G = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, depthBuffer: false});
+    this.glow = {strength: .8, sigma: 12, threshold: .45};
+    this.thr = new THREE.ShaderMaterial({uniforms: {tSrc: {value: null}, uThr: {value: .45}}, depthTest: false, depthWrite: false,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+      fragmentShader: `uniform sampler2D tSrc; uniform float uThr; varying vec2 vUv;
+        void main(){ vec3 c = texture2D(tSrc, vUv).rgb; float l = max(c.r, max(c.g, c.b));
+          gl_FragColor = vec4(c * max(l - uThr, 0.) / max(l, 1e-4), 1.); }`});
+    this.tq = new FullScreenQuad(this.thr);
     const vs = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
     this.blur = new THREE.ShaderMaterial({uniforms: {tSrc: {value: null}, uSize: {value: new THREE.Vector2()}, uDir: {value: new THREE.Vector2()}, uSigma: {value: 4}},
       vertexShader: vs, depthTest: false, depthWrite: false,
@@ -232,17 +248,18 @@ class DofPass extends Pass {
           for (int i = -13; i <= 13; i++) { float x = float(i) * sw; float w = exp(-.5 * x * x / (uSigma * uSigma));
             acc += texture2D(tSrc, vUv + st * float(i)) * w; ws += w; }
           gl_FragColor = acc / ws; }`});
-    this.mat = new THREE.ShaderMaterial({uniforms: {tS: {value: null}, tF: {value: null}, tN: {value: null}},
+    this.mat = new THREE.ShaderMaterial({uniforms: {tS: {value: null}, tF: {value: null}, tN: {value: null}, tG: {value: null}, uGlow: {value: .8}},
       vertexShader: vs, depthTest: false, depthWrite: false,
       fragmentShader: `uniform sampler2D tS; uniform sampler2D tF; uniform sampler2D tN; varying vec2 vUv;
-        void main(){ gl_FragColor = vec4(texture2D(tF, vUv).rgb + texture2D(tS, vUv).rgb + texture2D(tN, vUv).rgb, 1.); }`});
+        uniform sampler2D tG; uniform float uGlow;
+        void main(){ gl_FragColor = vec4(texture2D(tF, vUv).rgb + texture2D(tS, vUv).rgb + texture2D(tN, vUv).rgb + texture2D(tG, vUv).rgb * uGlow, 1.); }`});
     this.bq = new FullScreenQuad(this.blur); this.quad = new FullScreenQuad(this.mat);
     this.h = 720;
   }
   setSize(w, h) {
     this.S.setSize(w, h); this.h = h;
     const bw = Math.max(1, Math.round(w / 2)), bh = Math.max(1, Math.round(h / 2));
-    for (const t of [this.F, this.N, this.A]) t.setSize(bw, bh);
+    for (const t of [this.F, this.N, this.A, this.G]) t.setSize(bw, bh);
   }
   layer(renderer, l, target) {
     DU.uLayer.value = l; LABU.uRes.value.set(target.width, target.height); LABU.uRefD.value = DU.uFd.value;
@@ -267,7 +284,11 @@ class DofPass extends Pass {
     this.sharpOnly.forEach((o, i) => { o.visible = vis[i]; });
     this.layer(renderer, 1, this.S);
     DU.uLayer.value = 1;
+    this.thr.uniforms.tSrc.value = this.S.texture; this.thr.uniforms.uThr.value = this.glow.threshold;
+    renderer.setRenderTarget(this.G); this.tq.render(renderer);
+    this.blurInto(renderer, this.G, this.glow.sigma * (this.h / 1080));
     const u = this.mat.uniforms; u.tS.value = this.S.texture; u.tF.value = this.F.texture; u.tN.value = this.N.texture;
+    u.tG.value = this.G.texture; u.uGlow.value = this.glow.strength;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
   }
 }
@@ -357,11 +378,11 @@ function radialTex() {
    quad whose pixel width scales with perspective (px at the focus distance, at 1080), anti-aliased at its edge; under
    1 px it fades instead of thinning. Faded by the lab's fog and weighted into the depth-of-field layers. */
 const LABU = {uRes: {value: new THREE.Vector2(1, 1)}, uRefD: {value: 30}};
-function labMat(color, px, alpha) {
+function labMat(color, px, alpha, world = 0) {   // world > 0: width in scene units, exactly the render's tube
   const m = new THREE.ShaderMaterial({
-    uniforms: {...DU, ...LABU, uColor: {value: new THREE.Color(color)}, uW: {value: px}, uAlpha: {value: alpha}},
+    uniforms: {...DU, ...LABU, uColor: {value: new THREE.Color(color)}, uW: {value: px}, uAlpha: {value: alpha}, uWorld: {value: world}},
     vertexShader: DOF_GLSL + `attribute vec2 corner; attribute vec3 a0; attribute vec3 a1;
-      uniform vec2 uRes; uniform float uRefD; uniform vec3 uColor; uniform float uW; uniform float uAlpha;
+      uniform vec2 uRes; uniform float uRefD; uniform vec3 uColor; uniform float uW; uniform float uAlpha; uniform float uWorld;
       varying vec4 vCol; varying float vSide; varying float vHalf;
       vec2 px(vec4 v){ vec4 c = projectionMatrix * v; return (c.xy / c.w * .5 + .5) * uRes; }
       void main(){
@@ -373,7 +394,7 @@ function labMat(color, px, alpha) {
         vec2 a = px(v0), b = px(v1), dir = b - a; float len = length(dir);
         dir = len > 1e-4 ? dir / len : vec2(1., 0.); vec2 n = vec2(-dir.y, dir.x);
         float z = -mix(v0.z, v1.z, corner.x);
-        float w = uW * (uRes.y / 1080.) * (uRefD / max(z, .01));
+        float w = uWorld > 0. ? uWorld * projectionMatrix[1][1] * uRes.y * .5 / max(z, .01) : uW * (uRes.y / 1080.) * (uRefD / max(z, .01));
         float cover = clamp(w, 0., 1.), wq = max(w, 1.), h = wq * .5 + .75;
         vec2 p = mix(a, b, corner.x) + n * corner.y * h + dir * (corner.x * 2. - 1.) * .5;
         gl_Position = vec4(p / uRes * 2. - 1., 0., 1.);
@@ -416,22 +437,22 @@ const labels = document.getElementById('labels');
 function build(net) {
   if (W) { W.scene.traverse(o => { o.geometry?.dispose?.(); }); labels.innerHTML = ''; }
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x020202);
-  scene.fog = new THREE.FogExp2(0x020202, .0062);
+  scene.background = new THREE.Color(0x000000);   // the render's black
+  scene.fog = new THREE.FogExp2(0x000000, .0062);
   const STAGES = net.stages, SP = STAGES.map(s => V(s.p));
   const path = dense(net.route.map(V));
   const stageD = SP.map(p => { let best = 0, bd = 1e9; path.pts.forEach((q, j) => { const d = q.distanceTo(p); if (d < bd) { bd = d; best = j; } }); return path.cum[best]; });
 
-  makeLine(scene, path.pts, labMat(0x0e1009, 1.5, 1));                          // unlit route: barely there, as rendered                 // resting trace (render ROUTE_DIM)
-  const litPath = makeLine(scene, path.pts, labMat(0xb9c94a, 6.5, 1)); litPath.geometry.instanceCount = 0;   // lime body (the 0.12 tube)
-  const litCore = makeLine(scene, path.pts, labMat(0xfffff0, 2.6, 1)); litCore.geometry.instanceCount = 0;   // white core
+  makeLine(scene, path.pts, labMat(TUNE.unlit, 0, 1, .12));                          // unlit route, as rendered                 // resting trace (render ROUTE_DIM)
+  const litPath = makeLine(scene, path.pts, labMat(TUNE.body[0], 0, 1, TUNE.body[1])); litPath.geometry.instanceCount = 0;   // lime body (the 0.12 tube)
+  const litCore = makeLine(scene, path.pts, labMat(TUNE.core[0], 0, 1, TUNE.core[1])); litCore.geometry.instanceCount = 0;   // white core
   litCore.renderOrder = 2; litCore.material.depthTest = false;
   const stubs = [];
   STAGES.forEach((s, i) => (s.blocked || []).forEach(b => {
-    const poly = dense(b.pts.map(V), .2), line = makeLine(scene, poly.pts, labMat(0x3a3a37, 1.125, 1));   // failed attempt: filigree, a touch lifted
+    const poly = dense(b.pts.map(V), .2), line = makeLine(scene, poly.pts, labMat(TUNE.stub, 0, 1, .06));   // blocked branch, as rendered
     line.geometry.instanceCount = 0; stubs.push({stage: i, poly, line, end: V(b.pts[b.pts.length - 1]), label: b.label});
   }));
-  (net.links || []).forEach(l => makeLine(scene, l.map(V), labMat(0x1a1b16, 1.0, .9)));
+  (net.links || []).forEach(l => makeLine(scene, l.map(V), labMat(TUNE.link, 0, 1, .024)));
 
   // ridgelines from Houdini: one LineSegments, per-vertex route glow + route arc length
   const rp = [], rw = [], re = [], ra = [];
@@ -450,13 +471,13 @@ function build(net) {
   const ridges = new THREE.LineSegments(rg, ridgeMat); scene.add(ridges);
 
   const hosts = net.hosts.map(V);
-  const hostPts = makePoints(scene, hosts.map(p => ({p, c: new THREE.Color(0x3d403b), s: .3})));   // the render's grey hosts // hosts as the lab's small squares
+  const hostPts = makePoints(scene, hosts.map(p => ({p, c: new THREE.Color(TUNE.host), s: .24})));   // the render's grey hosts // hosts as the lab's small squares
   const cube = (n, size, catchL) => { const mat = cubeMat.clone(); mat.uniforms = {...cubeMat.uniforms, uCatch: {value: catchL}};
     const m = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), mat, n); scene.add(m); return m; };
   const hostCubes = cube(hosts.length, .18, .12); hostCubes.visible = false; const _hc = 0, M4 = new THREE.Matrix4(), HOSTC = new THREE.Color(.36, .38, .35);
   hosts.forEach((p, i) => { hostCubes.setMatrixAt(i, M4.makeTranslation(p.x, p.y, p.z)); hostCubes.setColorAt(i, HOSTC); });
   const last = STAGES.length - 1;
-  const stagePts = makePoints(scene, SP.map((p, i) => ({p, c: DIM, s: i === last ? 1.1 : .55, f: i === last ? 1 : 0})));
+  const stagePts = makePoints(scene, SP.map((p, i) => ({p, c: DIM, s: TUNE.stage, f: 0})));   // the render's 0.35 cube (+ its glow)
   // checkpoints as the lab's squares (outline when the last one)
   const stageCubes = cube(SP.length, .35, .05); stageCubes.visible = false;
   SP.forEach((p, i) => { stageCubes.setMatrixAt(i, M4.makeTranslation(p.x, p.y, p.z)); stageCubes.setColorAt(i, DIM); });
@@ -472,7 +493,7 @@ function build(net) {
   const headPool = pool(9), stagePools = SP.map(p => { const m = pool(5); m.position.x = p.x; m.position.z = p.z; return m; });
   headPool.visible = false; stagePools.forEach(m => { m.visible = false; });   // floating: no floor to light
   // dust: faint motes through the whole volume (depth cue, and bokeh under the depth of field)
-  makePoints(scene, (net.dust || []).filter((d, i) => i % 2 === 0).map(d => ({p: V(d), c: new THREE.Color(.11, .115, .105).multiplyScalar(.6 + .5 * Math.min(d[3], 1.5)), s: .09 * d[3]})));
+  makePoints(scene, (net.dust || []).filter((d, i) => i % 2 === 0).map(d => ({p: V(d), c: new THREE.Color(TUNE.dust, TUNE.dust * 1.04, TUNE.dust * .95).multiplyScalar(.6 + .5 * Math.min(d[3], 1.5)), s: .09 * d[3]})));
   // traveling dots: packets along the lit route, slow dim dots along links and blocked branches
   const linkPolys = (net.links || []).map(l => dense(l.map(V), .25)).concat(stubs.map(s => s.poly));
   // signals as the Arnold render has them (pf_web_plate_dots.py, same numbers): small comets of beads, the head
@@ -506,7 +527,7 @@ function build(net) {
 
   composer.passes.length = 0;
   dof.scene = scene; dof.camera = camera; dof.sharpOnly = [...haze, headPool, ...stagePools];
-  composer.addPass(dof); composer.addPass(bloom); composer.addPass(new OutputPass());
+  composer.addPass(dof); composer.addPass(new OutputPass());   // glow happens inside dof (Arnold-style)
   W = {packets, linkDots, linkPolys, PK, LKn, LP, hsh, SIG, LSIG, scene, net, STAGES, SP, path, stageD, litPath, litCore, stageCubes, hostCubes, headPool, stagePools, stubs, ridges, hostPts, stagePts, stubEnds, haze, head, stageLab, stubLab, OVER};
   buildRail(); buildStory(); stubShown = stubs.map(() => 0); shownD = 0; shownFade = 1;
   document.getElementById('note').textContent = net.note || '';
@@ -579,6 +600,14 @@ function stateForStage(i) {
 // exactly on the rendered nodes. The WebGL canvas fades out above it; it fades back the moment the viewer grabs the view.
 let PLATE = null, plateReady = false, plateK = 0, groundOn = true;
 const OVERLAY = new URLSearchParams(location.search).has('overlay');   // ?overlay: live scene at 50% over the render (alignment check)
+// look-matching tools: ?t=SECONDS holds the render at that moment; ?live shows the live scene at that same moment
+// (same camera, same story state) instead of the render; ?clean hides the interface
+// live look, tuned against the Arnold render frame by frame (?t=…&live vs ?t=…)
+const TUNE = {haze: false, glow: [.4, 7, .65], body: [0xc4dc52, .13], core: [0xfffff2, .055], dust: .03, link: 0x1c1d1b, host: 0x34362f, unlit: 0x1d1e16, stub: 0x20211d, stage: .5};
+const QS = new URLSearchParams(location.search), FORCE_LIVE = QS.has('live'), SEEK = QS.has('t') ? +QS.get('t') : null;
+if (QS.has('clean')) document.documentElement.classList.add('clean');
+if (QS.has('tune')) Object.assign(TUNE, JSON.parse(QS.get('tune')));        // e.g. ?tune={"dust":0}
+dof.glow.strength = TUNE.glow[0]; dof.glow.sigma = TUNE.glow[1]; dof.glow.threshold = TUNE.glow[2];
 const video = document.getElementById('plate'), srcTag = document.getElementById('src');
 let vMedia = 0, vWall = 0;                              // last presented video frame time + when (for smooth sync)
 if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
@@ -725,7 +754,7 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; if (!(mode === 'story' && CAM)) camera.fov = baseFov(); camera.updateProjectionMatrix(); res.set(innerWidth, innerHeight);
   const sc = innerHeight * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(38 / 2)));
-  ptMat.uniforms.uScale.value = sc; starMat.uniforms.uScale.value = sc; ptMat.uniforms.uMax.value = 15 * renderer.getPixelRatio();
+  ptMat.uniforms.uScale.value = sc; starMat.uniforms.uScale.value = sc; ptMat.uniforms.uMax.value = 64 * renderer.getPixelRatio();   // let close cubes grow, as in the render
   frameOffset();
 }
 addEventListener('resize', resize); resize();
@@ -826,13 +855,13 @@ function frame() {
   W.head.visible = false;                                                // the render has light, not a marker
   LU.uHeadP.value.set(hp.x, hp.y + .35, hp.z); LU.uHeadI.value = fade * THREE.MathUtils.smoothstep(st.d, 0, .5);
   W.headPool.position.x = hp.x; W.headPool.position.z = hp.z; W.headPool.material.opacity = .1 * fade * (st.d > .01 ? 1 : 0);
-  W.haze.forEach((s, i) => { const back = i * .9, k = Math.max(0, 1 - back / 38);
+  if (TUNE.haze) W.haze.forEach((s, i) => { const back = i * .9, k = Math.max(0, 1 - back / 38);
     s.position.copy(at(W.path, st.d - back)); s.scale.setScalar(.5 + i * .07); s.material.opacity = (st.d - back > 0 ? .04 * k * k : 0) * fade; });
   const sc = W.stagePts.geometry.attributes.color, ec = W.stubEnds.geometry.attributes.color;
   W.STAGES.forEach((s, i) => {
     const on = i <= st.reached && st.d >= W.stageD[i] - .01;
     const k = on ? fade : 0;                           // breached stages cool back down during the reset
-    sc.setXYZ(i, DIM.r + (LIME.r * 1.4 - DIM.r) * k, DIM.g + (LIME.g * 1.4 - DIM.g) * k, DIM.b + (LIME.b * 1.4 - DIM.b) * k);
+    sc.setXYZ(i, DIM.r + (1.7 - DIM.r) * k, DIM.g + (1.75 - DIM.g) * k, DIM.b + (1.5 - DIM.b) * k);   // lit: near-white, as rendered
     W.stageCubes.setColorAt(i, tmpC.setRGB(.05 + (1.25 - .05) * k, .055 + (1.35 - .055) * k, .045 + (.95 - .045) * k));
     W.stagePools[i].material.opacity = .05 * k;
     if (i < 8) { LU.uPoolP.value[i].set(W.SP[i].x, W.SP[i].y - .2, W.SP[i].z); LU.uPoolI.value[i] = k; }
@@ -895,7 +924,7 @@ function frame() {
     controls.update();
   }
   // crossfade: the render shows only while the camera is exactly on the render camera
-  const showPlate = usePlate && camMode === 'auto';
+  const showPlate = usePlate && camMode === 'auto' && !FORCE_LIVE;
   plateK += ((showPlate ? 1 : 0) - plateK) * (1 - Math.exp(-dt * (showPlate ? 5 : 9)));
   if (!showPlate && plateK < .002) plateK = 0;
   if (showPlate && plateK > .998) plateK = 1;
@@ -940,8 +969,13 @@ async function loadNet(entry) {
         PLATE = await getJSON(plate.file);
         video.src = DATA + (PLATE.video || plate.video);
         video.addEventListener('error', () => { PLATE = null; plateReady = false; }, {once: true});
-        video.addEventListener('playing', () => { plateReady = true; }, {once: true});
-        video.play().catch(() => { plateReady = false; });     // autoplay refused: stay live
+        if (SEEK !== null) {
+          video.addEventListener('loadedmetadata', () => { video.currentTime = SEEK; }, {once: true});
+          video.addEventListener('seeked', () => { video.pause(); plateReady = true; }, {once: true});
+        } else {
+          video.addEventListener('playing', () => { plateReady = true; }, {once: true});
+          video.play().catch(() => { plateReady = false; });     // autoplay refused: stay live
+        }
       } catch (e) { PLATE = null; }
     }
     await loadNet(net);

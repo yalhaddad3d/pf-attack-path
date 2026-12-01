@@ -145,6 +145,16 @@
       "preview": true,
       "date": "2026-12-01",
       "note": "re-render of v004 (pf-float-02): aperture 1.0, rendered signals"
+    },
+    {
+      "v": 6,
+      "file": "pf_plate_v006.json",
+      "video": "pf_plate_v004_r3.mp4",
+      "network": 4,
+      "frames": 572,
+      "preview": true,
+      "date": "2026-12-01",
+      "note": "re-render of v004 (pf-float-03): subtle, varied link signals"
     }
   ]
 }
