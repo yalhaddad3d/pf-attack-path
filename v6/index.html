@@ -412,7 +412,8 @@ function labMat(color, px, alpha, world = 0) {   // world > 0: width in scene un
         float w = uWorld > 0. ? uWorld * projectionMatrix[1][1] * uRes.y * .5 / max(z, .01) : uW * (uRes.y / 1080.) * (uRefD / max(z, .01));
         float cover = clamp(w, 0., 1.), wq = max(w, 1.), h = wq * .5 + .75;
         vec2 p = mix(a, b, corner.x) + n * corner.y * h + dir * (corner.x * 2. - 1.) * (uProf > 0. ? h : .5);   // tube: square caps close the corners
-        gl_Position = vec4(p / uRes * 2. - 1., 0., 1.);
+        vec4 cz = projectionMatrix * vec4(0., 0., -z, 1.);   // real depth, so cubes in front hide the line
+        gl_Position = vec4(p / uRes * 2. - 1., cz.z / cz.w, 1.);
         float fog = 1. - .75 * .92 * clamp((z - uRefD + 4.) / 70., 0., 1.);     // Deep field atmosphere 0.75
         float al = uAlpha * fog * layerW(z) * cover;
         vCol = vec4(uColor * al, al); vSide = corner.y * h; vHalf = wq * .5;
