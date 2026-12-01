@@ -221,6 +221,11 @@ const ptMat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(vC * vF, 1.); }`
 });
 dofShader(ptMat);
+// route comets: round soft beads, added on top so they brighten the tube instead of covering it with grey squares
+const cometMat = ptMat.clone(); cometMat.uniforms = {...ptMat.uniforms, uMax: {value: 44}};   // shared DoF uniforms; its own size cap so heads can be fatter than the tube
+cometMat.fragmentShader = cometMat.fragmentShader.replace('gl_FragColor = vec4(vC * vF, 1.);',
+  'float r = length(p); if (r > 1.) discard; gl_FragColor = vec4(vC * vF * smoothstep(1., .15, r), 1.);');
+cometMat.transparent = true; cometMat.blending = THREE.AdditiveBlending; cometMat.depthWrite = false; cometMat.depthTest = false;
 const starMat = ptMat.clone(); starMat.uniforms.uFog.value = 0; starMat.uniforms.uMax.value = 3;
 /* DEPTH OF FIELD, like the render's lens (PF_PLATE_CAM: focus keyed to the attack's head).
    Renders the scene once with a depth texture, then a 24-tap disc gather sized by each pixel's circle of confusion. */
@@ -285,10 +290,10 @@ class DofPass extends Pass {
     const vis = this.sharpOnly.map(o => o.visible);
     const sc = ptMat.uniforms.uScale.value, mx = ptMat.uniforms.uMax.value;
     this.sharpOnly.forEach(o => { o.visible = false; });
-    ptMat.uniforms.uScale.value = sc * .5; ptMat.uniforms.uMax.value = mx * .5;      // points keep their size at half res
+    ptMat.uniforms.uScale.value = sc * .5; ptMat.uniforms.uMax.value = mx * .5; cometMat.uniforms.uMax.value = 22;      // points keep their size at half res
     this.layer(renderer, 0, this.F); this.blurInto(renderer, this.F, sigma * Math.max(.35, DU.uFarB.value));
     this.layer(renderer, 2, this.N); this.blurInto(renderer, this.N, sigma * Math.max(.35, DU.uNearB.value));
-    ptMat.uniforms.uScale.value = sc; ptMat.uniforms.uMax.value = mx;
+    ptMat.uniforms.uScale.value = sc; ptMat.uniforms.uMax.value = mx; cometMat.uniforms.uMax.value = 44;
     this.sharpOnly.forEach((o, i) => { o.visible = vis[i]; });
     this.layer(renderer, 1, this.S);
     DU.uLayer.value = 1;
@@ -530,7 +535,8 @@ function build(net) {
   const LP = linkPolys.map((lp, j) => ({...LSIG, speed: LSIG.speed * (.45 + 1.1 * hsh(j, 0)), spacing: LSIG.spacing * (.8 + .6 * hsh(j, 99)), j}));
   const LKn = linkPolys.map((lp, j) => Math.max(1, Math.ceil((lp.total + LSIG.length) / LP[j].spacing)));
   const LK = LKn.reduce((a, b) => a + b, 0);
-  const packets = makePoints(scene, Array.from({length: PK * SIG.beads}, (_, i) => ({p: new THREE.Vector3(0, -9999, 0), c: new THREE.Color(0, 0, 0), s: SIG.head * (.45 + .55 * (1 - (i % SIG.beads) / SIG.beads))})));
+  const packets = makePoints(scene, Array.from({length: PK * SIG.beads}, (_, i) => ({p: new THREE.Vector3(0, -9999, 0), c: new THREE.Color(0, 0, 0), s: SIG.head * 3 * (.4 + .55 * (1 - (i % SIG.beads) / SIG.beads))})), cometMat);
+  packets.renderOrder = 3;   // over the lit tube, and wider than it, or its white core swallows them
   const linkDots = makePoints(scene, Array.from({length: LK * LSIG.beads}, (_, i) => ({p: new THREE.Vector3(0, -9999, 0), c: new THREE.Color(0, 0, 0), s: LSIG.head * (.45 + .55 * (1 - (i % LSIG.beads) / LSIG.beads))})));
 
   const hazeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -852,7 +858,7 @@ function frame() {
   {
     // the render's clock: while a plate exists the video time drives the signals, so they line up at the crossfade
     const T = PLATE && plateReady ? videoTime() : clock.elapsedTime;
-    const HEADC = [1.35, 1.35, 1.16], TAILC = [.72, .82, .34], LHEAD = [.75, .78, .7], LTAIL = [.4, .42, .38];
+    const HEADC = [2.6, 2.6, 2.2], TAILC = [.5, .62, .18], LHEAD = [.75, .78, .7], LTAIL = [.4, .42, .38];
     const comet = (pos, col, base, pl, P, n, i, gate, hc, tc, gain, phase = 0) => {
       for (let b = 0; b < P.beads; b++) {
         const k = 1 - b / P.beads, idx = base + i * P.beads + b;
