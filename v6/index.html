@@ -477,7 +477,7 @@ function build(net) {
   const linkPolys = (net.links || []).map(l => dense(l.map(V), .25)).concat(stubs.map(s => s.poly));
   // signals as the Arnold render has them (pf_web_plate_dots.py, same numbers): small comets of beads, the head
   // biggest and brightest, the tail shrinking and dimming; on the route only where the attack has been
-  const SIG = {spacing: 18, speed: 12, length: 3, beads: 8, head: .15}, LSIG = {spacing: 14, speed: 4, length: 1.8, beads: 5, head: .09};
+  const SIG = {spacing: 18, speed: 12, length: 3, beads: 8, head: .15}, LSIG = {spacing: 14, speed: 4, length: 1.8, beads: 5, head: .07};
   const PK = Math.max(1, Math.ceil((path.total + SIG.length) / SIG.spacing));
   const LKn = linkPolys.map(lp => Math.max(1, Math.ceil((lp.total + LSIG.length) / LSIG.spacing)));
   const LK = LKn.reduce((a, b) => a + b, 0);
@@ -813,7 +813,7 @@ function frame() {
       for (let i = 0; i < n; i++) {
         // the render offsets each line's comets by its index (pf_web_plate_dots.py); match it
         const P = W.LSIG, k0 = (T * P.speed + i * P.spacing);
-        comet(la, lc, base, lp, P, n, i, () => 1, LHEAD, LTAIL, .9);
+        comet(la, lc, base, lp, P, n, i, () => 1, LHEAD, LTAIL, .35);   // subtle: background traffic
       }
       base += n * W.LSIG.beads;
     });
