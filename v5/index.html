@@ -167,13 +167,13 @@ addEventListener('keyup', e => { if (e.key === 'Shift') controls.mouseButtons.LE
 const composer = new EffectComposer(renderer);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .55, .35);  // the lab's glow (Deep field 0.35)
 const res = new THREE.Vector2(innerWidth, innerHeight);
-const DU = {uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};
-const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
+const DU = {uBand: {value: +(new URLSearchParams(location.search).get('band') || 1)}, uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};
+const DOF_GLSL = `uniform float uBand; uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
   // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
   float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2;
     // either/or: a line is crisp or handed over to the blur almost entirely (no crisp line inside its own halo)
     // deeper sharp zone (about +-30% around the focus), then fully soft
-    float far = smoothstep(1.4, 2.6, c * uFarB), near = smoothstep(1.4, 2.6, -c * uNearB);   // sharp ~+-50%, then soft
+    float far = smoothstep(1.1 * uBand, 2. * uBand, c * uFarB), near = smoothstep(1.1 * uBand, 2. * uBand, -c * uNearB);   // band 1: sharp ~+-40%
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour

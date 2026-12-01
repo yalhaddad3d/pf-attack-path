@@ -178,8 +178,8 @@ addEventListener('keyup', e => { if (e.key === 'Shift') controls.mouseButtons.LE
 const composer = new EffectComposer(renderer);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .22, .3, .35);  // the lab's glow (Deep field 0.35)
 const res = new THREE.Vector2(innerWidth, innerHeight);
-const DU = {uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};   // the Arnold render blurs the foreground strongly too
-const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
+const DU = {uBand: {value: +(new URLSearchParams(location.search).get('band') || 1)}, uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};   // the Arnold render blurs the foreground strongly too
+const DOF_GLSL = `uniform float uBand; uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
   // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
   // thin-lens circle of confusion (1 - F/z), like the Arnold camera, not the lab's linear one: the background
   // softens steadily, the foreground stays crisp until it is really close (calibrated on the render's frames)
@@ -189,7 +189,7 @@ const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; un
     // and no half-and-half: a line is either in focus (crisp) or handed over to the blur almost entirely; the narrow
     // blend between them is what left a crisp line running through its own halo
     // deeper sharp zone: crisp from ~0.75x to ~1.35x the focus distance, fully soft by ~0.55x / ~2.2x
-    float far = smoothstep(.4, .75, c * uFarB), near = smoothstep(.6, 1.4, -c * uNearB);   // sharp ~0.62x..1.67x, soft by ~0.42x / 4x
+    float far = smoothstep(.33 * uBand, .62 * uBand, c * uFarB), near = smoothstep(.45 * uBand, 1.05 * uBand, -c * uNearB);   // band 1: sharp ~0.7x..1.5x
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
@@ -483,12 +483,14 @@ function build(net) {
   const hostPts = makePoints(scene, hosts.map(p => ({p, c: new THREE.Color(TUNE.host), s: .24})));   // the render's grey hosts // hosts as the lab's small squares
   const cube = (n, size, catchL) => { const mat = cubeMat.clone(); mat.uniforms = {...cubeMat.uniforms, uCatch: {value: catchL}};
     const m = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), mat, n); scene.add(m); return m; };
-  const hostCubes = cube(hosts.length, .18, .12); hostCubes.visible = false; const _hc = 0, M4 = new THREE.Matrix4(), HOSTC = new THREE.Color(.36, .38, .35);
+  hostPts.visible = false;                                   // pick targets only: the render's cubes are drawn instead
+  const hostCubes = cube(hosts.length, .18, .12); const _hc = 0, M4 = new THREE.Matrix4(), HOSTC = new THREE.Color(TUNE.host);
   hosts.forEach((p, i) => { hostCubes.setMatrixAt(i, M4.makeTranslation(p.x, p.y, p.z)); hostCubes.setColorAt(i, HOSTC); });
   const last = STAGES.length - 1;
   const stagePts = makePoints(scene, SP.map((p, i) => ({p, c: DIM, s: TUNE.stage, f: 0})));   // the render's 0.35 cube (+ its glow)
   // checkpoints as the lab's squares (outline when the last one)
-  const stageCubes = cube(SP.length, .35, .05); stageCubes.visible = false;
+  stagePts.visible = false;
+  const stageCubes = cube(SP.length, .35, .05);               // the render's 0.35 checkpoint cubes
   SP.forEach((p, i) => { stageCubes.setMatrixAt(i, M4.makeTranslation(p.x, p.y, p.z)); stageCubes.setColorAt(i, DIM); });
   const stubEnds = makePoints(scene, stubs.map(s => ({p: s.end, c: DIM, s: .3}))); stubEnds.visible = false;
   // no stars: the render's sky is clean black
@@ -871,7 +873,7 @@ function frame() {
     const on = i <= st.reached && st.d >= W.stageD[i] - .01;
     const k = on ? fade : 0;                           // breached stages cool back down during the reset
     sc.setXYZ(i, DIM.r + (1.7 - DIM.r) * k, DIM.g + (1.75 - DIM.g) * k, DIM.b + (1.5 - DIM.b) * k);   // lit: near-white, as rendered
-    W.stageCubes.setColorAt(i, tmpC.setRGB(.05 + (1.25 - .05) * k, .055 + (1.35 - .055) * k, .045 + (.95 - .045) * k));
+    W.stageCubes.setColorAt(i, tmpC.setRGB(.05 + (1.7 - .05) * k, .055 + (1.75 - .055) * k, .045 + (1.5 - .045) * k));   // lit: near-white, as rendered
     W.stagePools[i].material.opacity = .05 * k;
     if (i < 8) { LU.uPoolP.value[i].set(W.SP[i].x, W.SP[i].y - .2, W.SP[i].z); LU.uPoolI.value[i] = k; }
     W.stageLab[i].classList.toggle('hit', on && fade > .5);
