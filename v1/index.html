@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pathfynder Attack Path v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE  quiet authority: precise, calm, hands-on-keyboard. Not flashy.
+   IDEA   an operator's view of one attack path seen in deep field: origin near you, data deep in the dark.
+   PICTURE the full-screen 3D field itself; one lime route, sparse grey hosts, square nodes.
+   COLOUR night black, one lime accent for the attack path only, warm greys for context.
+   TYPE   Geist for words, Geist Mono for hosts, IPs and status. LAYOUT: canvas full bleed, thin chrome at the edges. */
+:root{--bg:#050605;--ink:#e9ece4;--mute:#8a8f86;--dim:#4b4f49;--lime:#ddf58c;--line:rgba(233,236,228,.12)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
+body{font:15px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.chrome{position:fixed;z-index:5;pointer-events:none}
+.chrome>*{pointer-events:auto}
+.top{top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:20px 24px}
+.brand{font-size:20px;letter-spacing:.01em;font-weight:500}
+.brand small{display:block;font:11px/1.4 "Geist Mono",monospace;color:var(--mute);letter-spacing:.04em;margin-top:4px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+button{font:12px/1 "Geist Mono",monospace;color:var(--ink);background:rgba(10,11,10,.7);border:1px solid var(--line);
+  padding:0 14px;height:36px;border-radius:999px;cursor:pointer;backdrop-filter:blur(6px)}
+button:hover{border-color:rgba(221,245,140,.5)}
+button:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+button.on{background:var(--lime);color:#0b0c0a;border-color:var(--lime)}
+.corner{position:fixed;width:6px;height:6px;background:var(--lime);z-index:4;opacity:.9}
+.c1{top:12px;left:12px}.c2{top:12px;right:12px}.c3{bottom:12px;left:12px}.c4{bottom:12px;right:12px}
+.rail{bottom:0;left:0;right:0;padding:0 24px 22px;display:flex;justify-content:center}
+.rail ol{list-style:none;margin:0;padding:0;display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
+.rail li button{height:auto;padding:10px 12px 9px;border-radius:2px;display:flex;align-items:center;gap:8px;background:rgba(10,11,10,.6)}
+.rail li button i{width:7px;height:7px;background:var(--dim);display:block;flex:none}
+.rail li.done button i{background:var(--lime)}
+.rail li.cur button{border-color:var(--lime)}
+.rail li button span{color:var(--mute)}.rail li.done button span{color:var(--ink)}
+/* labels projected from 3D */
+#labels{position:fixed;inset:0;pointer-events:none;z-index:3}
+.lab{position:absolute;left:0;top:0;display:flex;align-items:center;gap:10px;white-space:nowrap;transition:opacity .4s}
+.lab .fr{width:18px;height:18px;border:1px solid var(--dim);display:grid;place-items:center;margin-left:-9px;margin-top:0;flex:none;transition:border-color .4s}
+.lab .fr b{width:6px;height:6px;background:var(--dim);transition:background .4s}
+.lab .tx{font:11px/1.35 "Geist Mono",monospace;color:var(--mute);letter-spacing:.02em;text-shadow:0 0 8px #000}
+.lab .tx em{font-style:normal;display:block;color:var(--dim)}
+.lab.hit .fr{border-color:var(--lime)}.lab.hit .fr b{background:var(--lime)}
+.lab.hit .tx{color:var(--ink)}.lab.hit .tx em{color:var(--lime)}
+.lab.pulse .fr{animation:pulse 1s ease-out}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(221,245,140,.7)}100%{box-shadow:0 0 0 22px rgba(221,245,140,0)}}
+.lab.blk .tx{color:var(--mute)}.lab.blk .fr{width:10px;height:10px;margin-left:-5px;border-color:var(--mute)}.lab.blk .fr b{display:none}
+.lab.blk .tx em{color:var(--mute)}
+/* tooltip + panel */
+#tip{position:fixed;z-index:6;pointer-events:none;font:11px/1.45 "Geist Mono",monospace;background:rgba(8,9,8,.92);
+  border:1px solid var(--line);padding:8px 10px;color:var(--mute);opacity:0;transition:opacity .15s;white-space:nowrap}
+#tip b{color:var(--ink);font-weight:500}
+#panel{position:fixed;z-index:6;right:24px;top:50%;transform:translateY(-50%);width:min(340px,calc(100vw - 48px));
+  background:rgba(8,9,8,.88);border:1px solid var(--line);padding:22px;backdrop-filter:blur(8px);display:none}
+#panel.show{display:block}
+#panel h2{font-size:24px;line-height:1.1;font-weight:500;margin:6px 0 10px;text-wrap:balance}
+#panel .k{font:11px/1.4 "Geist Mono",monospace;color:var(--lime);letter-spacing:.04em}
+#panel .host{font:12px/1.5 "Geist Mono",monospace;color:var(--mute);margin:0 0 14px}
+#panel p{margin:0 0 12px;color:#c9cdc3}
+#panel ul{margin:0 0 14px;padding:0;list-style:none;font:12px/1.6 "Geist Mono",monospace;color:var(--mute)}
+#panel ul li:before{content:"";display:inline-block;width:6px;height:6px;border:1px solid var(--mute);margin-right:8px;vertical-align:1px}
+#panel .row{display:flex;gap:8px;margin-top:6px}
+.note{position:fixed;z-index:5;left:24px;bottom:24px;font:11px/1.4 "Geist Mono",monospace;color:var(--dim);max-width:220px}
+@media(max-width:700px){
+  .top{padding:16px}.brand{font-size:17px}
+  #panel{top:auto;bottom:88px;right:12px;left:12px;transform:none;width:auto;max-height:44vh;overflow:auto}
+  .rail{padding:0 8px 12px}.rail li button{padding:8px 9px}.rail li button span{display:none}
+  .note{display:none}.lab .tx em{display:none}
+}
+@media(prefers-reduced-motion:reduce){.lab.pulse .fr{animation:none}}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
+<header class="chrome top">
+  <div class="brand">Pathfynder<small>ATTACK PATH · DEEP FIELD · V1</small></div>
+  <div class="btns">
+    <button id="bPlay" class="on" aria-pressed="true">Story</button>
+    <button id="bOver">Overview</button>
+    <button id="bGround" aria-pressed="false">Ground</button>
+  </div>
+</header>
+<div id="labels"></div>
+<div id="tip"></div>
+<aside id="panel" aria-live="polite">
+  <div class="k" id="pK"></div>
+  <h2 id="pH"></h2>
+  <div class="host" id="pHost"></div>
+  <p id="pP"></p>
+  <ul id="pBlk"></ul>
+  <div class="row"><button id="pPrev">Previous</button><button id="pNext">Next</button><button id="pClose">Close</button></div>
+</aside>
+<nav class="chrome rail" aria-label="Attack path stages"><ol id="rail"></ol></nav>
+<div class="note">Sample scenario for exploration. Hosts and addresses are illustrative.</div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {Line2} from 'three/addons/lines/Line2.js';
+import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
+import {LineGeometry} from 'three/addons/lines/LineGeometry.js';
+{
+/* ------------------------------------------------------------------ data
+   One schema for everything. v2 swaps this object for a JSON exported from Houdini. */
+const STAGES = [
+ {id:'origin',  name:'Origin',    host:'ext-recon',   ip:'203.0.113.24',  k:'Reconnaissance', p:[0,0,6],
+  text:'The attacker maps the exposed surface from outside: domains, VPN, mail, cloud edges.', blocked:[]},
+ {id:'perim',   name:'Perimeter', host:'VPN-GW-01',   ip:'10.13.0.1',     k:'Initial access', p:[-7,.4,-20],
+  text:'A reused credential opens the VPN gateway. The first checkpoint is breached.', blocked:['Mail gateway · filtered']},
+ {id:'foot',    name:'Foothold',  host:'WS-0417',     ip:'10.13.42.17',   k:'Execution', p:[5,-.3,-42],
+  text:'A single workstation becomes a quiet foothold inside the network.', blocked:['WS-0420 · EDR blocked']},
+ {id:'ident',   name:'Identity',  host:'DC-02',       ip:'10.13.1.10',    k:'Privilege escalation', p:[-4,.8,-66],
+  text:'A misconfigured service leads to domain admin. Every door is now open.', blocked:['DC-01 · MFA held']},
+ {id:'lateral', name:'Lateral',   host:'FS-09',       ip:'10.13.9.88',    k:'Lateral movement', p:[9,.2,-90],
+  text:'The attacker moves sideways to the file server that holds the finance shares.', blocked:['SEG-B · segmented']},
+ {id:'data',    name:'Data',      host:'EXFIL-04',    ip:'10.13.229.195', k:'Objective', p:[1,1.4,-120],
+  text:'Crown-jewel data reached. Pathfynder operators walk this route by hand first, so you can close it before an attacker does.', blocked:[]},
+];
+const LIME = new THREE.Color(0xddf58c), GREY = new THREE.Color(0x6b6f68), DIM = new THREE.Color(0x2b2e2a);
+
+/* ------------------------------------------------------------------ seeded random */
+let seed = 1999;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+/* angular (octilinear) route between two points: straight, 45 degree diagonal, straight. No curves. */
+function oct(a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, ax = Math.abs(dx), az = Math.abs(dz);
+  const diag = Math.min(ax, az), s = (Math.max(ax, az) - diag) / 2;
+  const main = az >= ax ? new THREE.Vector3(0, 0, Math.sign(dz)) : new THREE.Vector3(Math.sign(dx), 0, 0);
+  const p1 = a.clone().addScaledVector(main, s);
+  const p2 = p1.clone().add(new THREE.Vector3(Math.sign(dx) * diag, b.y - a.y, Math.sign(dz) * diag));
+  return [a.clone(), p1, p2, b.clone()].filter((p, i, arr) => i === 0 || p.distanceTo(arr[i - 1]) > 1e-3);
+}
+function dense(pts, step = .25) {               // resample a polyline evenly; keep cumulative length
+  const out = [pts[0].clone()], cum = [0]; let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], L = a.distanceTo(b), n = Math.max(1, Math.ceil(L / step));
+    for (let j = 1; j <= n; j++) { out.push(a.clone().lerp(b, j / n)); total += L / n; cum.push(total); }
+  }
+  return {pts: out, cum, total};
+}
+function at(poly, d) {
+  d = THREE.MathUtils.clamp(d, 0, poly.total);
+  let lo = 0, hi = poly.cum.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (poly.cum[m] < d) lo = m; else hi = m; }
+  const t = (d - poly.cum[lo]) / Math.max(poly.cum[hi] - poly.cum[lo], 1e-6);
+  return poly.pts[lo].clone().lerp(poly.pts[hi], t);
+}
+
+/* ------------------------------------------------------------------ renderer, scene, camera */
+const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.prepend(renderer.domElement);
+renderer.domElement.tabIndex = 0;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050605);
+scene.fog = new THREE.FogExp2(0x050605, .0068);
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .1, 600);
+const OVER = {pos: new THREE.Vector3(7, 11, 36), tgt: new THREE.Vector3(0, -1.5, -46)};
+camera.position.set(0, 40, 60);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .06;
+controls.minDistance = 6; controls.maxDistance = 180; controls.maxPolarAngle = 1.48;
+controls.target.copy(OVER.tgt);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .7, .45, .22);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+/* ------------------------------------------------------------------ the attack path */
+const SP = STAGES.map(s => new THREE.Vector3(...s.p));
+let route = [SP[0]], stageD = [0];
+for (let i = 1; i < SP.length; i++) {
+  const seg = oct(SP[i - 1], SP[i]); route = route.concat(seg.slice(1));
+}
+const path = dense(route);
+STAGES.forEach((s, i) => { if (i) { let best = 0, bd = 1e9;
+  path.pts.forEach((p, j) => { const d = p.distanceTo(SP[i]); if (d < bd) { bd = d; best = j; } }); stageD[i] = path.cum[best]; } });
+
+const res = new THREE.Vector2(innerWidth, innerHeight);
+function lineMat(color, width, opacity) {
+  const m = new LineMaterial({color, linewidth: width, transparent: opacity < 1, opacity, worldUnits: false,
+    depthWrite: opacity >= 1, fog: true});
+  m.resolution = res; return m;
+}
+function makeLine(pts, mat) {
+  const g = new LineGeometry(); g.setPositions(pts.flatMap(p => [p.x, p.y, p.z]));
+  const l = new Line2(g, mat); l.computeLineDistances(); scene.add(l); return l;
+}
+const basePath = makeLine(path.pts, lineMat(0x6f7a4a, 1, .35));          // the route, waiting
+const litPath = makeLine(path.pts, lineMat(0xddf58c, 2.2, 1));            // the route, breached
+litPath.geometry.instanceCount = 0;
+
+/* dead ends: short angular probes off each checkpoint that stop */
+const stubs = [];
+STAGES.forEach((s, i) => s.blocked.forEach((label, j) => {
+  const a = SP[i], side = (i + j) % 2 ? 1 : -1;
+  const b = new THREE.Vector3(a.x + side * (6 + rnd() * 4), a.y + (rnd() - .5), a.z - 5 - rnd() * 6);
+  const poly = dense(oct(a, b), .2);
+  const line = makeLine(poly.pts, lineMat(0x9aa37a, 1.2, .55));
+  line.geometry.instanceCount = 0;
+  stubs.push({stage: i, poly, line, end: b, label});
+}));
+
+/* ------------------------------------------------------------------ context hosts: sparse, on an infrastructure grid */
+const hosts = [];
+for (let z = 14; z > -160; z -= 9) for (let x = -34; x <= 34; x += 7) {
+  if (rnd() > .26) continue;
+  const p = new THREE.Vector3(x + (rnd() - .5) * 2, (rnd() - .5) * 2.2 - .6, z + (rnd() - .5) * 3);
+  let near = 1e9; path.pts.forEach(q => near = Math.min(near, q.distanceTo(p)));
+  if (near < 2.5) continue;
+  hosts.push(p);
+}
+const ctxEdges = [];
+hosts.forEach((p, i) => {
+  if (rnd() > .4) return;
+  let best = -1, bd = 1e9;
+  hosts.forEach((q, j) => { if (j !== i) { const d = p.distanceTo(q); if (d < bd && d < 16) { bd = d; best = j; } } });
+  if (best >= 0) ctxEdges.push(oct(p, hosts[best]));
+});
+ctxEdges.forEach(pts => makeLine(pts, lineMat(0x8a8f86, 1, .11)));
+
+/* ------------------------------------------------------------------ square nodes (GPU points, crisp squares) */
+const ptMat = new THREE.ShaderMaterial({
+  uniforms: {uScale: {value: 1}, uFog: {value: scene.fog.density}, uMax: {value: 16}},
+  vertexShader: `attribute float size; attribute vec3 color; attribute float shape;
+    varying vec3 vC; varying float vS; varying float vF; uniform float uScale; uniform float uFog; uniform float uMax;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position,1.); gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp(size * uScale / -mv.z, 2.0, uMax); vC = color; vS = shape; float d = -mv.z; vF = exp(-uFog*uFog*d*d); }`,
+  fragmentShader: `varying vec3 vC; varying float vS; varying float vF;
+    void main(){ vec2 p = gl_PointCoord * 2. - 1.; float m = max(abs(p.x), abs(p.y));
+      if (vS > .5) { if (!(m > .78 || m < .34)) discard; }
+      gl_FragColor = vec4(vC * vF, 1.); }`
+});
+function makePoints(list) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap(o => [o.p.x, o.p.y, o.p.z]), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(list.flatMap(o => [o.c.r, o.c.g, o.c.b]), 3));
+  g.setAttribute('size', new THREE.Float32BufferAttribute(list.map(o => o.s), 1));
+  g.setAttribute('shape', new THREE.Float32BufferAttribute(list.map(o => o.f || 0), 1));
+  const pts = new THREE.Points(g, ptMat); scene.add(pts); return pts;
+}
+const hostPts = makePoints(hosts.map(p => ({p, c: GREY, s: .32})));
+const stagePts = makePoints(STAGES.map((s, i) => ({p: SP[i], c: DIM, s: i === STAGES.length - 1 ? 1.1 : .55,
+  f: i === STAGES.length - 1 ? 1 : 0})));
+const stubEnds = makePoints(stubs.map(s => ({p: s.end, c: DIM, s: .3})));
+
+/* ground: faint dot lattice (off by default, the v1 reference has none) */
+const ground = [];
+for (let z = 20; z > -170; z -= 4) for (let x = -44; x <= 44; x += 4) ground.push({p: new THREE.Vector3(x, -3.2, z), c: DIM, s: .12});
+const groundPts = makePoints(ground); groundPts.visible = false;
+
+/* soft haze that trails the attack head (the deep-field glow, kept subtle) */
+const hazeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.4, 'rgba(255,255,255,.25)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const haze = Array.from({length: 34}, () => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map: hazeTex, color: LIME, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false}));
+  scene.add(s); return s; });
+const head = makePoints([{p: new THREE.Vector3(), c: new THREE.Color(1.6, 1.8, 1.1), s: .7}]);
+
+/* ------------------------------------------------------------------ HTML labels */
+const labels = document.getElementById('labels');
+function mkLab(cls, html) { const d = document.createElement('div'); d.className = 'lab ' + cls; d.innerHTML = html; labels.appendChild(d); return d; }
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const stageLab = STAGES.map(s => mkLab('', `<div class="fr"><b></b></div><div class="tx">${esc(s.host)} · ${esc(s.ip)}<em>${esc(s.k)}</em></div>`));
+const stubLab = stubs.map(s => mkLab('blk', `<div class="fr"></div><div class="tx">${esc(s.label)}<em>dead end</em></div>`));
+const tmp = new THREE.Vector3();
+function place(el, p, vis) {
+  tmp.copy(p).project(camera);
+  const on = vis && tmp.z < 1 && Math.abs(tmp.x) < 1.15 && Math.abs(tmp.y) < 1.15;
+  el.style.opacity = on ? (el.dataset.o || 1) : 0;
+  if (on) el.style.transform = `translate(${(tmp.x * .5 + .5) * innerWidth}px,${(-tmp.y * .5 + .5) * innerHeight - 9}px)`;
+}
+
+/* ------------------------------------------------------------------ rail + panel */
+const rail = document.getElementById('rail');
+rail.innerHTML = STAGES.map((s, i) => `<li><button data-i="${i}"><i></i><span>${esc(s.name)}</span></button></li>`).join('');
+const railLi = [...rail.children];
+const panel = document.getElementById('panel');
+function showPanel(i) {
+  const s = STAGES[i];
+  document.getElementById('pK').textContent = `${s.k.toUpperCase()}`;
+  document.getElementById('pH').textContent = s.name;
+  document.getElementById('pHost').textContent = `${s.host} · ${s.ip}`;
+  document.getElementById('pP').textContent = s.text;
+  document.getElementById('pBlk').innerHTML = s.blocked.map(b => `<li>${esc(b)}</li>`).join('');
+  panel.classList.add('show'); frameOffset();
+}
+
+/* ------------------------------------------------------------------ story timeline */
+const SPEED = 15, HOLD = 1.1, END_HOLD = 3, FADE = 1.2;
+const events = []; let tt = 1.2;
+for (let i = 1; i < STAGES.length; i++) {
+  const dur = (stageD[i] - stageD[i - 1]) / SPEED;
+  events.push({type: 'move', from: stageD[i - 1], to: stageD[i], t0: tt, t1: tt + dur}); tt += dur;
+  events.push({type: 'hold', stage: i, t0: tt, t1: tt + HOLD}); tt += HOLD;
+}
+const LOOP = tt + END_HOLD + FADE;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let mode = 'story', storyT = 0, focusStage = -1, lastHit = -1;
+
+function stateAt(t) {      // head distance, reached stage, and per-stub progress for time t
+  let d = 0, reached = 0;
+  for (const e of events) {
+    if (t < e.t0) break;
+    if (e.type === 'move') { const k = Math.min((t - e.t0) / (e.t1 - e.t0), 1); d = e.from + (e.to - e.from) * (k * k * (3 - 2 * k)); }
+    else { d = stageD[e.stage]; reached = e.stage; }
+  }
+  if (d >= stageD[STAGES.length - 1] - 1e-3) reached = STAGES.length - 1;
+  const stubK = [], stubAge = [];
+  stubs.forEach(s => { const ev = events.find(e => e.type === 'hold' && e.stage === s.stage);
+    stubK.push(ev ? THREE.MathUtils.clamp((t - ev.t0) / (HOLD * .7), 0, 1) : 0);
+    stubAge.push(ev ? t - ev.t0 - HOLD * .7 : -1); });
+  return {d, reached, stubK, stubAge};
+}
+function stateForStage(i) { return {d: stageD[i], reached: i, stubK: stubs.map(s => s.stage <= i ? 1 : 0),
+  stubAge: stubs.map(s => s.stage === focusStage ? 0 : 99)}; }
+
+/* ------------------------------------------------------------------ camera moves */
+let fly = null;
+function flyTo(pos, tgt, dur = 1.4) {
+  fly = {p0: camera.position.clone(), t0: controls.target.clone(), p1: pos.clone(), t1: tgt.clone(), s: performance.now(), dur: reduce ? .01 : dur};
+}
+function stageView(i) {
+  // stand behind the stage, looking down the route toward what comes next
+  const p = SP[i], nxt = SP[Math.min(i + 1, SP.length - 1)], prv = SP[Math.max(i - 1, 0)];
+  const fwd = (i < SP.length - 1 ? nxt.clone().sub(p) : p.clone().sub(prv)).setY(0).normalize();
+  const side = new THREE.Vector3(-fwd.z, 0, fwd.x);
+  const pos = p.clone().addScaledVector(fwd, -11).addScaledVector(side, 3.5).add(new THREE.Vector3(0, 4.5, 0));
+  const tgt = i < SP.length - 1 ? p.clone().lerp(nxt, .35) : p.clone();
+  return {pos, tgt};
+}
+/* keep the subject clear of the panel: shift the framing left (desktop) or up (phone) */
+function frameOffset() {
+  const W = innerWidth, H = innerHeight;
+  if (!panel.classList.contains('show')) camera.clearViewOffset();
+  else if (W > 700) camera.setViewOffset(W, H, Math.min(190, W * .14), 0, W, H);
+  else camera.setViewOffset(W, H, 0, H * .2, W, H);
+}
+function focus(i) {
+  mode = 'focus'; focusStage = i; setPlay(false);
+  const v = stageView(i); flyTo(v.pos, v.tgt); showPanel(i);
+}
+function overview() { panel.classList.remove('show'); frameOffset(); focusStage = -1; flyTo(OVER.pos, OVER.tgt, 1.6); }
+function setPlay(on) { const b = document.getElementById('bPlay'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  if (on) { mode = 'story'; storyT = 0; lastHit = -1; panel.classList.remove('show'); frameOffset(); focusStage = -1; flyTo(OVER.pos, OVER.tgt, 1.6); } }
+rail.addEventListener('click', e => { const b = e.target.closest('button'); if (b) focus(+b.dataset.i); });
+document.getElementById('bPlay').onclick = () => setPlay(mode !== 'story');
+document.getElementById('bOver').onclick = () => { if (mode === 'story') setPlay(false); mode = 'focus'; overview(); };
+document.getElementById('bGround').onclick = e => { groundPts.visible = !groundPts.visible;
+  e.currentTarget.classList.toggle('on', groundPts.visible); e.currentTarget.setAttribute('aria-pressed', groundPts.visible); };
+document.getElementById('pPrev').onclick = () => focus(Math.max(0, focusStage - 1));
+document.getElementById('pNext').onclick = () => focus(Math.min(STAGES.length - 1, focusStage + 1));
+document.getElementById('pClose').onclick = overview;
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') focus(Math.min(STAGES.length - 1, Math.max(focusStage, -1) + 1));
+  if (e.key === 'ArrowLeft') focus(Math.max(0, focusStage - 1));
+  if (e.key === 'Escape') overview();
+});
+
+/* ------------------------------------------------------------------ hover + click on nodes */
+const ray = new THREE.Raycaster(); ray.params.Points.threshold = .7;
+const mouse = new THREE.Vector2(); const tip = document.getElementById('tip');
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', e => downAt = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener('pointermove', e => {
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hS = ray.intersectObject(stagePts)[0], hH = ray.intersectObject(hostPts)[0];
+  let html = '';
+  if (hS) { const s = STAGES[hS.index]; html = `<b>${esc(s.host)}</b> · ${esc(s.ip)}<br>${esc(s.k)} · click to open`; }
+  else if (hH) { const i = hH.index; html = `<b>HOST-${(0x1a0 + i * 7).toString(16).toUpperCase()}</b> · 10.13.${(i * 37) % 250}.${(i * 91) % 250}<br>not on this path`; }
+  tip.innerHTML = html; tip.style.opacity = html ? 1 : 0;
+  tip.style.transform = `translate(${Math.min(e.clientX + 14, innerWidth - 240)}px,${e.clientY + 14}px)`;
+  renderer.domElement.style.cursor = hS ? 'pointer' : '';
+});
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+  const h = ray.intersectObject(stagePts)[0]; if (h) focus(h.index);
+});
+let idle = 0; controls.addEventListener('start', () => { idle = -4; fly = null; });
+
+/* ------------------------------------------------------------------ resize */
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); res.set(innerWidth, innerHeight);
+  ptMat.uniforms.uScale.value = innerHeight * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  ptMat.uniforms.uMax.value = 15 * renderer.getPixelRatio();
+  frameOffset();
+}
+addEventListener('resize', resize); resize();
+
+/* ------------------------------------------------------------------ frame */
+const clock = new THREE.Clock();
+const stageCol = stagePts.geometry.attributes.color, stubCol = stubEnds.geometry.attributes.color;
+flyTo(OVER.pos, OVER.tgt, reduce ? .01 : 2.6);
+function frame() {
+  const dt = Math.min(clock.getDelta(), .05);
+  let st, fade = 1;
+  if (mode === 'story') {
+    storyT += dt; if (storyT > LOOP) { storyT = 0; lastHit = -1; }
+    st = stateAt(storyT);
+    if (storyT > LOOP - FADE) fade = 1 - (storyT - (LOOP - FADE)) / FADE;
+  } else st = stateForStage(focusStage < 0 ? STAGES.length - 1 : focusStage);
+
+  // lit route + head
+  const n = path.cum.findIndex(c => c >= st.d);
+  litPath.geometry.instanceCount = Math.max(0, (n < 0 ? path.pts.length : n) - 1);
+  litPath.material.opacity = fade; litPath.material.transparent = fade < 1;
+  const hp = at(path, st.d);
+  head.geometry.attributes.position.setXYZ(0, hp.x, hp.y, hp.z); head.geometry.attributes.position.needsUpdate = true;
+  head.visible = fade > .05 && st.d > .01 && st.d < path.total - .01;
+  haze.forEach((s, i) => {
+    const back = i * .9, p = at(path, st.d - back), k = Math.max(0, 1 - back / 38);
+    s.position.copy(p); s.scale.setScalar(.5 + i * .07);
+    s.material.opacity = (st.d - back > 0 ? .04 * k * k : 0) * fade;
+  });
+  // stages light up
+  STAGES.forEach((s, i) => {
+    const on = i <= st.reached && st.d >= stageD[i] - .01;
+    const c = on ? LIME : DIM; stageCol.setXYZ(i, c.r * (on ? 1.4 : 1), c.g * (on ? 1.4 : 1), c.b * (on ? 1.4 : 1));
+    stageLab[i].classList.toggle('hit', on && fade > .5);
+    railLi[i].classList.toggle('done', on); railLi[i].classList.toggle('cur', i === (mode === 'story' ? st.reached : focusStage));
+    if (on && i > lastHit && mode === 'story') { lastHit = i; stageLab[i].classList.remove('pulse'); void stageLab[i].offsetWidth; stageLab[i].classList.add('pulse'); }
+  });
+  stageCol.needsUpdate = true;
+  stubs.forEach((s, i) => {
+    const k = st.stubK[i]; s.line.geometry.instanceCount = Math.floor((s.poly.pts.length - 1) * k);
+    s.line.material.opacity = .55 * fade;
+    const c = k >= 1 ? GREY : DIM; stubCol.setXYZ(i, c.r, c.g, c.b);
+    stubLab[i].dataset.o = k >= 1 && st.stubAge[i] < 2.6 ? .85 * fade : 0;
+  });
+  stubCol.needsUpdate = true;
+
+  // camera: fly, otherwise a slow drift around the field
+  if (fly) {
+    const k = Math.min((performance.now() - fly.s) / (fly.dur * 1000), 1), e = k < .5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+    camera.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.t0, fly.t1, e);
+    if (k >= 1) fly = null;
+  } else if (!reduce) {
+    idle += dt;
+    if (idle > 0) { const off = camera.position.clone().sub(controls.target);
+      off.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(clock.elapsedTime * .12) * .00035); camera.position.copy(controls.target).add(off); }
+  }
+  controls.update();
+
+  stageLab.forEach((el, i) => place(el, SP[i], true));
+  stubLab.forEach((el, i) => place(el, stubs[i].end, true));
+  composer.render();
+  requestAnimationFrame(frame);
+}
+frame();
+}
+</script>
+</body>
+</html>
