@@ -172,7 +172,8 @@ const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; un
   // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
   float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2;
     // either/or: a line is crisp or handed over to the blur almost entirely (no crisp line inside its own halo)
-    float far = smoothstep(.2, .45, c * uFarB), near = smoothstep(.2, .45, -c * uNearB);
+    // deeper sharp zone (about +-30% around the focus), then fully soft
+    float far = smoothstep(.8, 1.6, c * uFarB), near = smoothstep(.8, 1.6, -c * uNearB);
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour

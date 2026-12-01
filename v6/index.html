@@ -188,7 +188,8 @@ const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; un
     // so out-of-focus lines are only glow (no crisp line inside it) until you move in close
     // and no half-and-half: a line is either in focus (crisp) or handed over to the blur almost entirely; the narrow
     // blend between them is what left a crisp line running through its own halo
-    float far = smoothstep(.04, .2, c * uFarB), near = smoothstep(.06, .3, -c * uNearB);
+    // deeper sharp zone: crisp from ~0.75x to ~1.35x the focus distance, fully soft by ~0.55x / ~2.2x
+    float far = smoothstep(.26, .55, c * uFarB), near = smoothstep(.33, .8, -c * uNearB);
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
