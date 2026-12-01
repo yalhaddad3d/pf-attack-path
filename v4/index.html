@@ -149,7 +149,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
-const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .5, 1200);
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .1, 1200);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = .06; controls.minDistance = 4; controls.maxDistance = 220;
 controls.enablePan = true; controls.screenSpacePanning = true; controls.panSpeed = .9;
@@ -182,7 +182,7 @@ class DofPass extends Pass {
   constructor() {
     super();
     this.scene = null; this.camera = null;
-    this.rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType)});
+    this.rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1)});
     const o = {type: THREE.HalfFloatType, depthBuffer: false};
     this.a = new THREE.WebGLRenderTarget(1, 1, o); this.b = new THREE.WebGLRenderTarget(1, 1, o);
     this.blur = new THREE.ShaderMaterial({
@@ -200,17 +200,13 @@ class DofPass extends Pass {
       fragmentShader: `#include <packing>
         uniform sampler2D tColor; uniform sampler2D tBlur; uniform sampler2D tDepth; uniform float uNear; uniform float uFar;
         uniform float uFocus; uniform float uAperture; varying vec2 vUv;
-        // a sharp BAND around the focus distance; blur ramps in beyond it (far side strongest, like the reference)
         float coc(vec2 uv){ float d = -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar);
-          float w = 2. / max(uAperture, .05);                // gentler lens (overview, close-ups) = wider sharp band
-          float farK = smoothstep(uFocus + 8. * w, uFocus + 38. * w, d);
-          float nearK = 1. - smoothstep(uFocus * .25, uFocus * .6, d);
-          return clamp(max(farK, nearK * .8) * min(uAperture / 2., 1.), 0., 1.); }
+          return clamp(uAperture * abs(d - uFocus) / max(d, .001), 0., 1.); }
         void main(){
           // a blurred neighbour also bleeds over sharp background (soft foreground edges)
           float k = coc(vUv);
           vec3 sharp = texture2D(tColor, vUv).rgb, soft = texture2D(tBlur, vUv).rgb;
-          gl_FragColor = vec4(mix(sharp, soft, k), 1.);
+          gl_FragColor = vec4(mix(sharp, soft, smoothstep(.04, .55, k)), 1.);
         }`, depthTest: false, depthWrite: false});
     this.quad = new FullScreenQuad(this.mat);
     this.bq = new FullScreenQuad(this.blur);
@@ -226,16 +222,15 @@ class DofPass extends Pass {
   render(renderer, writeBuffer) {
     renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(this.scene, this.camera);
     const s = this.scale * this.mat.uniforms.uMaxPx.value / 14;
-    let src = this.rt;
-    for (const k of [1, 1.4, 2, 2.8]) {                       // growing Gaussian steps: smooth, no blocks
-      this.pass(renderer, src, this.a, k * s, 0); this.pass(renderer, this.a, this.b, 0, k * s); src = this.b;
-    }
+    this.pass(renderer, this.rt, this.a, 1.2 * s, 0); this.pass(renderer, this.a, this.b, 0, 1.2 * s);
+    this.pass(renderer, this.b, this.a, 2.6 * s, 0); this.pass(renderer, this.a, this.b, 0, 2.6 * s);
+    this.pass(renderer, this.b, this.a, 4.4 * s, 0); this.pass(renderer, this.a, this.b, 0, 4.4 * s);   // rounder bokeh
     const u = this.mat.uniforms; u.tColor.value = this.rt.texture; u.tBlur.value = this.b.texture; u.tDepth.value = this.rt.depthTexture;
     u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
   }
 }
-const dof = new DofPass(); window.__dof = dof;   // console debug
+const dof = new DofPass();
 /* ridgelines: grey line work, lit lime only where the attack has already passed */
 // LIGHTS, as in the Arnold plate: one lime point light travelling with the attack (decay 2) and a pool light under
 // every breached checkpoint. Ridges and cubes are shaded by them, the way the render's grey lines catch the light.
