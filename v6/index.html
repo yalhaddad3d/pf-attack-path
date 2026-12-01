@@ -430,7 +430,7 @@ function labMat(color, px, alpha, world = 0) {   // world > 0: width in scene un
           vec3 c = mix(vCol.rgb * 1.3, uCore * vCol.a * (blurL ? 1. : uProf), hot);   // uProf = core emission (> 1 pops into the glow)
           gl_FragColor = vec4(c, vCol.a) * a * (.3 + .7 * pow(t, .5)) * (blurL ? .35 : 1.);   // out of focus it melts into faint haze, like the lab's lines
         } else gl_FragColor = vCol * a; }`,
-    transparent: true, depthTest: false, depthWrite: false,
+    transparent: true, depthTest: true, depthWrite: false,   // depth-tested so cubes hide the line running through them
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor});
   m.base = alpha; m.opacity = 1;
   return m;
