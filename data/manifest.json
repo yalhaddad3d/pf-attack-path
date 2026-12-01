@@ -1,0 +1,62 @@
+{
+  "networks": [
+    {
+      "v": 0,
+      "file": "pf_network_v000.json",
+      "source": "sample: same generator, run outside Houdini"
+    },
+    {
+      "v": 1,
+      "file": "pf_network_v001.json",
+      "source": "Houdini /obj/pf_web",
+      "date": "2026-11-30",
+      "params": {
+        "seed": 1999,
+        "depth": 128.0,
+        "spread": 8.0,
+        "lift": 0.6,
+        "amp": 3.2,
+        "freq": 0.045,
+        "valley": 7.0,
+        "width": 46.0,
+        "ridges": 48,
+        "res": 0.7,
+        "glow": 4.5,
+        "hosts": 46,
+        "links": 0.4,
+        "stars": 600
+      }
+    },
+    {
+      "v": 2,
+      "file": "pf_network_v002.json",
+      "source": "Houdini /obj/pf_web",
+      "date": "2026-11-30",
+      "params": {
+        "seed": 1999,
+        "depth": 128.0,
+        "spread": 8.0,
+        "lift": 0.6,
+        "amp": 3.2,
+        "freq": 0.045,
+        "valley": 7.0,
+        "width": 46.0,
+        "ridges": 48,
+        "res": 0.7,
+        "glow": 4.5,
+        "hosts": 46,
+        "links": 0.4,
+        "stars": 600
+      }
+    }
+  ],
+  "cameras": [
+    {
+      "v": 0,
+      "file": "pf_camera_v000.json",
+      "network": 2,
+      "frames": 240,
+      "date": "2026-11-30"
+    }
+  ]
+}
