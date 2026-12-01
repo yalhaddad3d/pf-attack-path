@@ -171,7 +171,8 @@ const DU = {uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {va
 const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
   // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
   float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2;
-    float far = clamp(c * uFarB, 0., 1.), near = clamp(-c * uNearB, 0., 1.);
+    // either/or: a line is crisp or handed over to the blur almost entirely (no crisp line inside its own halo)
+    float far = smoothstep(.2, .45, c * uFarB), near = smoothstep(.2, .45, -c * uNearB);
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
@@ -221,9 +222,13 @@ class DofPass extends Pass {
     this.blur = new THREE.ShaderMaterial({uniforms: {tSrc: {value: null}, uSize: {value: new THREE.Vector2()}, uDir: {value: new THREE.Vector2()}, uSigma: {value: 4}},
       vertexShader: vs, depthTest: false, depthWrite: false,
       fragmentShader: `uniform sampler2D tSrc; uniform vec2 uSize; uniform vec2 uDir; uniform float uSigma; varying vec2 vUv;
-        void main(){ float sw = max(1., uSigma / 4.5); vec2 st = uDir / uSize * sw; vec4 acc = vec4(0.); float ws = 0.;
-          for (int i = -13; i <= 13; i++) { float x = float(i) * sw; float w = exp(-.5 * x * x / (uSigma * uSigma));
-            acc += texture2D(tSrc, vUv + st * float(i)) * w; ws += w; }
+        // every texel counts (paired bilinear taps up to 3 sigma): a thin line blurs into a soft glow, not into a
+        // comb of faint copies of itself
+        void main(){ vec2 px = uDir / uSize; vec4 acc = texture2D(tSrc, vUv); float ws = 1., s2 = 2. * uSigma * uSigma;
+          float n = min(ceil(uSigma * 3.), 96.);
+          for (int k = 1; k <= 95; k += 2) { float i = float(k); if (i > n) break;
+            float w1 = exp(-i * i / s2), w2 = exp(-(i + 1.) * (i + 1.) / s2), w = w1 + w2, o = (i * w1 + (i + 1.) * w2) / w;
+            acc += (texture2D(tSrc, vUv + px * o) + texture2D(tSrc, vUv - px * o)) * w; ws += 2. * w; }
           gl_FragColor = acc / ws; }`});
     this.mat = new THREE.ShaderMaterial({uniforms: {tS: {value: null}, tF: {value: null}, tN: {value: null}},
       vertexShader: vs, depthTest: false, depthWrite: false,
