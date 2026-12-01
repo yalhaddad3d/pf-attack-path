@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pathfynder Attack Path v4</title>
+<title>Pathfynder Attack Path v6</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -18,6 +18,14 @@
    V9     picking a stage (rail, click, arrows) no longer snaps the ignition: it travels forward or retracts to the
           stage, blocked branches grow in, and a fading reset fades back up.
    V8     depth of field in the live scene, focused on the attack's head like the render's keyed focus distance.
+   V6     v5 + the Arnold plate of the floating world (Houdini -> Maya/Arnold): hands off, the render plays with the
+          live labels locked to its camera; grab the view and it crossfades into the live lab scene. The plate is
+          used only when it was rendered from the same network version; until then this page is v5.
+   V5     depth of field rebuilt the way the reference lab (designsize/Pathfynder, "Deep field") does it: every line,
+          node and dot is weighted into three layers by its depth (far blur / sharp / near blur); the two blur
+          layers are rendered at half size, Gaussian-blurred wide (sigma = (3 + 30 x aperture) px at 1080) and
+          added back. Out-of-focus lines keep their light, so the distance turns into soft glow instead of
+          vanishing. Deep field values: aperture 0.85, near/far blur 1. Context lines brighter, like the lab.
    V4 (DD review) FLOATING: no ground, no grid. Checkpoints at their own heights, the route climbs with vertical
           risers. Dust motes give the space depth and bokeh; stronger depth of field. Traveling dots run along the
           route and the side links. Pan: right or middle mouse, or Shift + drag; two fingers on touch.
@@ -29,7 +37,7 @@
           labels locked to its camera; grab the view and it crossfades into the live WebGL scene.
    COLOUR night black, lime only for the attack path and what it touches, greys for everything else.
    TYPE   Geist / Geist Mono. LAYOUT: canvas full bleed, thin chrome at the edges. */
-:root{--bg:#050605;--ink:#e9ece4;--mute:#8a8f86;--dim:#4b4f49;--lime:#ddf58c;--line:rgba(233,236,228,.12)}
+:root{--bg:#020202;--ink:#e9ece4;--mute:#8a8f86;--dim:#4b4f49;--lime:#ddf58c;--line:rgba(233,236,228,.12)}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
 body{font:15px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
@@ -106,7 +114,7 @@ button.on{background:var(--lime);color:#0b0c0a;border-color:var(--lime)}
 <video id="plate" muted loop playsinline preload="auto" aria-hidden="true"></video>
 <div id="load">Loading Houdini network…</div>
 <header class="chrome top">
-  <div class="brand">Pathfynder<small id="sub">ATTACK PATH · V4</small></div>
+  <div class="brand">Pathfynder<small id="sub">ATTACK PATH · V6</small></div>
   <div class="btns">
     <button id="bPlay" class="on" aria-pressed="true">Story</button>
     <button id="bOver">Overview</button>
@@ -138,7 +146,7 @@ import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
 import {LineGeometry} from 'three/addons/lines/LineGeometry.js';
 {
 const DATA = '../data/';
-const LIME = new THREE.Color(0xddf58c), GREY = new THREE.Color(0x6b6f68), DIM = new THREE.Color(0x2b2e2a);
+const LIME = new THREE.Color(0xdcea9e), GREY = new THREE.Color(0x6b6f68), DIM = new THREE.Color(0x2b2e2a);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const V = a => new THREE.Vector3(a[0], a[1], a[2]);
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -147,7 +155,7 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NoToneMapping;          // the lab outputs its colours as they are
 document.body.prepend(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .1, 1200);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -160,8 +168,33 @@ renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => { if (e.key === 'Shift') controls.mouseButtons.LEFT = THREE.MOUSE.PAN; });
 addEventListener('keyup', e => { if (e.key === 'Shift') controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE; });
 const composer = new EffectComposer(renderer);
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .85, .62, .3);   // wide, soft: the Arnold lens bloom
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .55, .35);  // the lab's glow (Deep field 0.35)
 const res = new THREE.Vector2(innerWidth, innerHeight);
+const DU = {uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};
+const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
+  // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
+  float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2;
+    float far = clamp(c * uFarB, 0., 1.), near = clamp(-c * uNearB, 0., 1.);
+    if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
+`;
+function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
+  mat.uniforms = {...mat.uniforms, ...DU};
+  mat.vertexShader = 'varying float vZv;\n' + mat.vertexShader.replace(/(vec4 mv = [^;]*;)/, '$1 vZv = -mv.z;');
+  const f = mat.fragmentShader, i = f.lastIndexOf('}');
+  mat.fragmentShader = DOF_GLSL + 'varying float vZv;\n' + f.slice(0, i) + ' gl_FragColor.rgb *= layerW(vZv); }';
+  return mat;
+}
+function dofLine(m) {          // three's LineMaterial: same weighting injected
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, DU);
+    sh.vertexShader = 'varying float vZv;\n' + sh.vertexShader.replace('vec4 end = modelViewMatrix * vec4( instanceEnd, 1.0 );',
+      'vec4 end = modelViewMatrix * vec4( instanceEnd, 1.0 ); vZv = -( position.y < 0.5 ? start.z : end.z );');
+    sh.fragmentShader = DOF_GLSL + 'varying float vZv;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>',
+      'gl_FragColor.rgb *= layerW(vZv);\n#include <tonemapping_fragment>');
+  };
+  m.customProgramCacheKey = () => 'dofline' + (m.worldUnits ? 'w' : 's');
+  return m;
+}
 const ptMat = new THREE.ShaderMaterial({
   uniforms: {uScale: {value: 1}, uFog: {value: .0062}, uMax: {value: 16}},
   vertexShader: `attribute float size; attribute vec3 color; attribute float shape;
@@ -173,60 +206,64 @@ const ptMat = new THREE.ShaderMaterial({
       if (vS > .5) { if (!(m > .78 || m < .34)) discard; }
       gl_FragColor = vec4(vC * vF, 1.); }`
 });
+dofShader(ptMat);
 const starMat = ptMat.clone(); starMat.uniforms.uFog.value = 0; starMat.uniforms.uMax.value = 3;
 /* DEPTH OF FIELD, like the render's lens (PF_PLATE_CAM: focus keyed to the attack's head).
    Renders the scene once with a depth texture, then a 24-tap disc gather sized by each pixel's circle of confusion. */
 class DofPass extends Pass {
-  // smooth DoF: the scene is blurred at half resolution with separable Gaussian passes (no grain), then each pixel
-  // mixes sharp -> blurred by its circle of confusion. Focus is the attack's head, like the render's lens.
+  // The reference lab's depth of field: three renders of the scene, each object weighted by its depth (layerW).
+  // Far and near layers render at half size and get a wide separable Gaussian, then everything is added up.
   constructor() {
     super();
-    this.scene = null; this.camera = null;
-    this.rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1)});
-    const o = {type: THREE.HalfFloatType, depthBuffer: false};
-    this.a = new THREE.WebGLRenderTarget(1, 1, o); this.b = new THREE.WebGLRenderTarget(1, 1, o);
-    this.blur = new THREE.ShaderMaterial({
-      uniforms: {tColor: {value: null}, uStep: {value: new THREE.Vector2()}},
-      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
-      fragmentShader: `uniform sampler2D tColor; uniform vec2 uStep; varying vec2 vUv;
-        void main(){ vec3 c = texture2D(tColor, vUv).rgb * .2270;
-          c += (texture2D(tColor, vUv + uStep * 1.3846).rgb + texture2D(tColor, vUv - uStep * 1.3846).rgb) * .3162;
-          c += (texture2D(tColor, vUv + uStep * 3.2308).rgb + texture2D(tColor, vUv - uStep * 3.2308).rgb) * .0703;
-          gl_FragColor = vec4(c, 1.); }`, depthTest: false, depthWrite: false});
-    this.mat = new THREE.ShaderMaterial({
-      uniforms: {tColor: {value: null}, tBlur: {value: null}, tDepth: {value: null}, uNear: {value: .1}, uFar: {value: 1200},
-        uFocus: {value: 20}, uAperture: {value: 2.0}, uMaxPx: {value: 14}, uTexel: {value: new THREE.Vector2()}},
-      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
-      fragmentShader: `#include <packing>
-        uniform sampler2D tColor; uniform sampler2D tBlur; uniform sampler2D tDepth; uniform float uNear; uniform float uFar;
-        uniform float uFocus; uniform float uAperture; varying vec2 vUv;
-        float coc(vec2 uv){ float d = -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar);
-          return clamp(uAperture * abs(d - uFocus) / max(d, .001), 0., 1.); }
-        void main(){
-          // a blurred neighbour also bleeds over sharp background (soft foreground edges)
-          float k = coc(vUv);
-          vec3 sharp = texture2D(tColor, vUv).rgb, soft = texture2D(tBlur, vUv).rgb;
-          gl_FragColor = vec4(mix(sharp, soft, smoothstep(.04, .55, k)), 1.);
-        }`, depthTest: false, depthWrite: false});
-    this.quad = new FullScreenQuad(this.mat);
-    this.bq = new FullScreenQuad(this.blur);
+    this.scene = null; this.camera = null; this.sharpOnly = [];
+    const o = {type: THREE.HalfFloatType};
+    this.S = new THREE.WebGLRenderTarget(1, 1, o);
+    this.F = new THREE.WebGLRenderTarget(1, 1, o); this.N = new THREE.WebGLRenderTarget(1, 1, o);
+    this.A = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, depthBuffer: false});
+    const vs = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
+    this.blur = new THREE.ShaderMaterial({uniforms: {tSrc: {value: null}, uSize: {value: new THREE.Vector2()}, uDir: {value: new THREE.Vector2()}, uSigma: {value: 4}},
+      vertexShader: vs, depthTest: false, depthWrite: false,
+      fragmentShader: `uniform sampler2D tSrc; uniform vec2 uSize; uniform vec2 uDir; uniform float uSigma; varying vec2 vUv;
+        void main(){ float sw = max(1., uSigma / 4.5); vec2 st = uDir / uSize * sw; vec4 acc = vec4(0.); float ws = 0.;
+          for (int i = -13; i <= 13; i++) { float x = float(i) * sw; float w = exp(-.5 * x * x / (uSigma * uSigma));
+            acc += texture2D(tSrc, vUv + st * float(i)) * w; ws += w; }
+          gl_FragColor = acc / ws; }`});
+    this.mat = new THREE.ShaderMaterial({uniforms: {tS: {value: null}, tF: {value: null}, tN: {value: null}},
+      vertexShader: vs, depthTest: false, depthWrite: false,
+      fragmentShader: `uniform sampler2D tS; uniform sampler2D tF; uniform sampler2D tN; varying vec2 vUv;
+        void main(){ gl_FragColor = vec4(texture2D(tF, vUv).rgb + texture2D(tS, vUv).rgb + texture2D(tN, vUv).rgb, 1.); }`});
+    this.bq = new FullScreenQuad(this.blur); this.quad = new FullScreenQuad(this.mat);
+    this.h = 720;
   }
   setSize(w, h) {
-    this.rt.setSize(w, h); this.a.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); this.b.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
-    this.texel = new THREE.Vector2(2 / w, 2 / h); this.scale = h / 720;
+    this.S.setSize(w, h); this.h = h;
+    const bw = Math.max(1, Math.round(w / 2)), bh = Math.max(1, Math.round(h / 2));
+    for (const t of [this.F, this.N, this.A]) t.setSize(bw, bh);
   }
-  pass(renderer, src, dst, dx, dy) {
-    this.blur.uniforms.tColor.value = src.texture; this.blur.uniforms.uStep.value.set(this.texel.x * dx, this.texel.y * dy);
-    renderer.setRenderTarget(dst); this.bq.render(renderer);
+  layer(renderer, l, target) {
+    DU.uLayer.value = l; LABU.uRes.value.set(target.width, target.height); LABU.uRefD.value = DU.uFd.value;
+    const bg = this.scene.background; if (l !== 1) this.scene.background = null;   // the background once, in the sharp layer
+    renderer.setRenderTarget(target); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(this.scene, this.camera);
+    this.scene.background = bg;
+  }
+  blurInto(renderer, t, sigma) {
+    const u = this.blur.uniforms; u.uSize.value.set(t.width, t.height); u.uSigma.value = sigma;
+    u.tSrc.value = t.texture; u.uDir.value.set(1, 0); renderer.setRenderTarget(this.A); this.bq.render(renderer);
+    u.tSrc.value = this.A.texture; u.uDir.value.set(0, 1); renderer.setRenderTarget(t); this.bq.render(renderer);
   }
   render(renderer, writeBuffer) {
-    renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(this.scene, this.camera);
-    const s = this.scale * this.mat.uniforms.uMaxPx.value / 14;
-    this.pass(renderer, this.rt, this.a, 1.2 * s, 0); this.pass(renderer, this.a, this.b, 0, 1.2 * s);
-    this.pass(renderer, this.b, this.a, 2.6 * s, 0); this.pass(renderer, this.a, this.b, 0, 2.6 * s);
-    this.pass(renderer, this.b, this.a, 4.4 * s, 0); this.pass(renderer, this.a, this.b, 0, 4.4 * s);   // rounder bokeh
-    const u = this.mat.uniforms; u.tColor.value = this.rt.texture; u.tBlur.value = this.b.texture; u.tDepth.value = this.rt.depthTexture;
-    u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
+    const sigma = (3 + 30 * DU.uAp.value) * (this.h / 1080) * .5;   // half-size px, as in the lab
+    const vis = this.sharpOnly.map(o => o.visible);
+    const sc = ptMat.uniforms.uScale.value, mx = ptMat.uniforms.uMax.value;
+    this.sharpOnly.forEach(o => { o.visible = false; });
+    ptMat.uniforms.uScale.value = sc * .5; ptMat.uniforms.uMax.value = mx * .5;      // points keep their size at half res
+    this.layer(renderer, 0, this.F); this.blurInto(renderer, this.F, sigma * Math.max(.35, DU.uFarB.value));
+    this.layer(renderer, 2, this.N); this.blurInto(renderer, this.N, sigma * Math.max(.35, DU.uNearB.value));
+    ptMat.uniforms.uScale.value = sc; ptMat.uniforms.uMax.value = mx;
+    this.sharpOnly.forEach((o, i) => { o.visible = vis[i]; });
+    this.layer(renderer, 1, this.S);
+    DU.uLayer.value = 1;
+    const u = this.mat.uniforms; u.tS.value = this.S.texture; u.tF.value = this.F.texture; u.tN.value = this.N.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
   }
 }
@@ -271,6 +308,7 @@ const cubeMat = new THREE.ShaderMaterial({
       vec3 c = vC * (.35 + .65 * pow(f, 1.5)) + vec3(.62, .78, .36) * lightAt(vP) * uCatch;
       gl_FragColor = vec4(c * vF, 1.); }`
 });
+dofShader(cubeMat);
 
 /* ------------------------------------------------------------------ helpers */
 function oct(a, b) {
@@ -298,12 +336,12 @@ function at(poly, d) {
 }
 function lineMat(color, width, opacity) {
   const m = new LineMaterial({color, linewidth: width, transparent: opacity < 1, opacity, worldUnits: false, depthWrite: opacity >= 1, fog: true});
-  m.resolution = res; return m;
+  m.resolution = res; return dofLine(m);
 }
 // lines sized in WORLD units, the same as the Houdini tubes the render uses (they thin out with distance)
 function wlineMat(color, width, opacity) {
   const m = new LineMaterial({color, linewidth: width, transparent: opacity < 1, opacity, worldUnits: true, depthWrite: opacity >= 1, fog: true});
-  m.resolution = res; return m;
+  m.resolution = res; return dofLine(m);
 }
 function radialTex() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -311,9 +349,52 @@ function radialTex() {
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, 'rgba(255,255,255,.45)'); g.addColorStop(.6, 'rgba(255,255,255,.1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
 }
+/* LAB LINES: the reference lab's line renderer (gpu-network.ts LINE_VS/FS) in three.js. A line is a screen-space
+   quad whose pixel width scales with perspective (px at the focus distance, at 1080), anti-aliased at its edge; under
+   1 px it fades instead of thinning. Faded by the lab's fog and weighted into the depth-of-field layers. */
+const LABU = {uRes: {value: new THREE.Vector2(1, 1)}, uRefD: {value: 30}};
+function labMat(color, px, alpha) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: {...DU, ...LABU, uColor: {value: new THREE.Color(color)}, uW: {value: px}, uAlpha: {value: alpha}},
+    vertexShader: DOF_GLSL + `attribute vec2 corner; attribute vec3 a0; attribute vec3 a1;
+      uniform vec2 uRes; uniform float uRefD; uniform vec3 uColor; uniform float uW; uniform float uAlpha;
+      varying vec4 vCol; varying float vSide; varying float vHalf;
+      vec2 px(vec4 v){ vec4 c = projectionMatrix * v; return (c.xy / c.w * .5 + .5) * uRes; }
+      void main(){
+        vec4 v0 = modelViewMatrix * vec4(a0, 1.), v1 = modelViewMatrix * vec4(a1, 1.);
+        float nz = -.6;                                         // clip to just in front of the camera
+        if (v0.z > nz && v1.z > nz) { gl_Position = vec4(2., 2., 2., 1.); return; }
+        if (v0.z > nz) v0 = mix(v0, v1, (v0.z - nz) / (v0.z - v1.z));
+        if (v1.z > nz) v1 = mix(v1, v0, (v1.z - nz) / (v1.z - v0.z));
+        vec2 a = px(v0), b = px(v1), dir = b - a; float len = length(dir);
+        dir = len > 1e-4 ? dir / len : vec2(1., 0.); vec2 n = vec2(-dir.y, dir.x);
+        float z = -mix(v0.z, v1.z, corner.x);
+        float w = uW * (uRes.y / 1080.) * (uRefD / max(z, .01));
+        float cover = clamp(w, 0., 1.), wq = max(w, 1.), h = wq * .5 + .75;
+        vec2 p = mix(a, b, corner.x) + n * corner.y * h + dir * (corner.x * 2. - 1.) * .5;
+        gl_Position = vec4(p / uRes * 2. - 1., 0., 1.);
+        float fog = 1. - .75 * .92 * clamp((z - uRefD + 4.) / 70., 0., 1.);     // Deep field atmosphere 0.75
+        float al = uAlpha * fog * layerW(z) * cover;
+        vCol = vec4(uColor * al, al); vSide = corner.y * h; vHalf = wq * .5; }`,
+    fragmentShader: `varying vec4 vCol; varying float vSide; varying float vHalf;
+      void main(){ float a = clamp(vHalf + .5 - abs(vSide), 0., 1.); gl_FragColor = vCol * a; }`,
+    transparent: true, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor});
+  m.base = alpha; m.opacity = 1;
+  return m;
+}
+const QUAD = (() => { const g = new THREE.BufferGeometry();
+  g.setAttribute('corner', new THREE.Float32BufferAttribute([0, -1, 1, -1, 0, 1, 1, 1], 2)); g.setIndex([0, 1, 2, 2, 1, 3]); return g; })();
 function makeLine(scene, pts, mat) {
-  const g = new LineGeometry(); g.setPositions(pts.flatMap(p => [p.x, p.y, p.z]));
-  const l = new Line2(g, mat); l.computeLineDistances(); scene.add(l); return l;
+  const g = new THREE.InstancedBufferGeometry(); g.index = QUAD.index; g.setAttribute('corner', QUAD.getAttribute('corner'));
+  const A = [], B = [];
+  for (let i = 1; i < pts.length; i++) { A.push(pts[i - 1].x, pts[i - 1].y, pts[i - 1].z); B.push(pts[i].x, pts[i].y, pts[i].z); }
+  g.setAttribute('a0', new THREE.InstancedBufferAttribute(new Float32Array(A), 3));
+  g.setAttribute('a1', new THREE.InstancedBufferAttribute(new Float32Array(B), 3));
+  g.instanceCount = pts.length - 1;
+  const l = new THREE.Mesh(g, mat); l.frustumCulled = false;
+  l.onBeforeRender = () => { mat.uniforms.uAlpha.value = mat.base * mat.opacity; };   // .opacity keeps working for the story
+  scene.add(l); return l;
 }
 function makePoints(scene, list, mat = ptMat) {
   const g = new THREE.BufferGeometry();
@@ -331,22 +412,22 @@ const labels = document.getElementById('labels');
 function build(net) {
   if (W) { W.scene.traverse(o => { o.geometry?.dispose?.(); }); labels.innerHTML = ''; }
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x050605);
-  scene.fog = new THREE.FogExp2(0x050605, .0062);
+  scene.background = new THREE.Color(0x020202);
+  scene.fog = new THREE.FogExp2(0x020202, .0062);
   const STAGES = net.stages, SP = STAGES.map(s => V(s.p));
   const path = dense(net.route.map(V));
   const stageD = SP.map(p => { let best = 0, bd = 1e9; path.pts.forEach((q, j) => { const d = q.distanceTo(p); if (d < bd) { bd = d; best = j; } }); return path.cum[best]; });
 
-  makeLine(scene, path.pts, wlineMat(0x161b0c, .12, 1));                 // resting trace (render ROUTE_DIM)
-  const litPath = makeLine(scene, path.pts, wlineMat(0x9fd04e, .13, 1)); litPath.geometry.instanceCount = 0;   // lime body
-  const litCore = makeLine(scene, path.pts, wlineMat(0xf4ffd6, .036, 1)); litCore.geometry.instanceCount = 0;   // hot core
+  makeLine(scene, path.pts, labMat(0x1f1f1f, 1.5, 1));                 // resting trace (render ROUTE_DIM)
+  const litPath = makeLine(scene, path.pts, labMat(0xdcea9e, 1.5 * 1.7, 1)); litPath.geometry.instanceCount = 0;   // critical route
+  const litCore = makeLine(scene, path.pts, labMat(0xdcea9e, 1, 0)); litCore.geometry.instanceCount = 0; litCore.visible = false;
   litCore.renderOrder = 2; litCore.material.depthTest = false;
   const stubs = [];
   STAGES.forEach((s, i) => (s.blocked || []).forEach(b => {
-    const poly = dense(b.pts.map(V), .2), line = makeLine(scene, poly.pts, wlineMat(0x262825, .06, 1));   // failed attempt: faint grey
+    const poly = dense(b.pts.map(V), .2), line = makeLine(scene, poly.pts, labMat(0x3a3a37, 1.125, 1));   // failed attempt: filigree, a touch lifted
     line.geometry.instanceCount = 0; stubs.push({stage: i, poly, line, end: V(b.pts[b.pts.length - 1]), label: b.label});
   }));
-  (net.links || []).forEach(l => makeLine(scene, l.map(V), wlineMat(0x1d1f1c, .024, 1)));
+  (net.links || []).forEach(l => makeLine(scene, l.map(V), labMat(0x1f1f1f, 1.0, .85)));
 
   // ridgelines from Houdini: one LineSegments, per-vertex route glow + route arc length
   const rp = [], rw = [], re = [], ra = [];
@@ -365,15 +446,15 @@ function build(net) {
   const ridges = new THREE.LineSegments(rg, ridgeMat); scene.add(ridges);
 
   const hosts = net.hosts.map(V);
-  const hostPts = makePoints(scene, hosts.map(p => ({p, c: GREY, s: .3}))); hostPts.visible = false;   // pick targets only
+  const hostPts = makePoints(scene, hosts.map(p => ({p, c: GREY, s: .3}))); // hosts as the lab's small squares
   const cube = (n, size, catchL) => { const mat = cubeMat.clone(); mat.uniforms = {...cubeMat.uniforms, uCatch: {value: catchL}};
     const m = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), mat, n); scene.add(m); return m; };
-  const hostCubes = cube(hosts.length, .18, .12), M4 = new THREE.Matrix4(), HOSTC = new THREE.Color(.36, .38, .35);
+  const hostCubes = cube(hosts.length, .18, .12); hostCubes.visible = false; const _hc = 0, M4 = new THREE.Matrix4(), HOSTC = new THREE.Color(.36, .38, .35);
   hosts.forEach((p, i) => { hostCubes.setMatrixAt(i, M4.makeTranslation(p.x, p.y, p.z)); hostCubes.setColorAt(i, HOSTC); });
   const last = STAGES.length - 1;
   const stagePts = makePoints(scene, SP.map((p, i) => ({p, c: DIM, s: i === last ? 1.1 : .55, f: i === last ? 1 : 0})));
-  stagePts.visible = false;                                               // pick targets only
-  const stageCubes = cube(SP.length, .35, .05);
+  // checkpoints as the lab's squares (outline when the last one)
+  const stageCubes = cube(SP.length, .35, .05); stageCubes.visible = false;
   SP.forEach((p, i) => { stageCubes.setMatrixAt(i, M4.makeTranslation(p.x, p.y, p.z)); stageCubes.setColorAt(i, DIM); });
   const stubEnds = makePoints(scene, stubs.map(s => ({p: s.end, c: DIM, s: .3}))); stubEnds.visible = false;
   // no stars: the render's sky is clean black
@@ -387,7 +468,7 @@ function build(net) {
   const headPool = pool(9), stagePools = SP.map(p => { const m = pool(5); m.position.x = p.x; m.position.z = p.z; return m; });
   headPool.visible = false; stagePools.forEach(m => { m.visible = false; });   // floating: no floor to light
   // dust: faint motes through the whole volume (depth cue, and bokeh under the depth of field)
-  makePoints(scene, (net.dust || []).filter((d, i) => i % 2 === 0).map(d => ({p: V(d), c: new THREE.Color(.16, .17, .155).multiplyScalar(.6 + .5 * Math.min(d[3], 1.5)), s: .07 * d[3]})));
+  makePoints(scene, (net.dust || []).filter((d, i) => i % 2 === 0).map(d => ({p: V(d), c: new THREE.Color(.11, .115, .105).multiplyScalar(.6 + .5 * Math.min(d[3], 1.5)), s: .09 * d[3]})));
   // traveling dots: packets along the lit route, slow dim dots along links and blocked branches
   const linkPolys = (net.links || []).map(l => dense(l.map(V), .25)).concat(stubs.map(s => s.poly));
   const PK = Math.ceil(path.total / 6) + 2, LK = linkPolys.reduce((n, lp) => n + Math.ceil(lp.total / 9) + 1, 0);
@@ -412,7 +493,7 @@ function build(net) {
   const OVER = {pos: ctr.clone().add(new THREE.Vector3(92, 30, 60)), tgt: ctr.clone().add(new THREE.Vector3(0, 0, 8))};
 
   composer.passes.length = 0;
-  dof.scene = scene; dof.camera = camera;
+  dof.scene = scene; dof.camera = camera; dof.sharpOnly = [...haze, headPool, ...stagePools];
   composer.addPass(dof); composer.addPass(bloom); composer.addPass(new OutputPass());
   W = {packets, linkDots, linkPolys, PK, scene, net, STAGES, SP, path, stageD, litPath, litCore, stageCubes, hostCubes, headPool, stagePools, stubs, ridges, hostPts, stagePts, stubEnds, haze, head, stageLab, stubLab, OVER};
   buildRail(); buildStory(); stubShown = stubs.map(() => 0); shownD = 0; shownFade = 1;
@@ -749,8 +830,8 @@ function frame() {
     W.stubLab[i].dataset.o = k >= 1 && st.stubAge[i] < 2.6 ? .85 * fade : 0; });
   ec.needsUpdate = true;
 
-  dof.mat.uniforms.uAperture.value += ((mode === 'story' ? 2.0 : focusStage < 0 ? .45 : 1.1) - dof.mat.uniforms.uAperture.value) * (1 - Math.exp(-dt * 3));
-  dof.mat.uniforms.uFocus.value += ((mode === 'story' ? camera.position.distanceTo(hp) : camera.position.distanceTo(controls.target)) - dof.mat.uniforms.uFocus.value) * (1 - Math.exp(-dt * 4));
+  DU.uAp.value += ((mode === 'story' ? .85 : focusStage < 0 ? .35 : .6) - DU.uAp.value) * (1 - Math.exp(-dt * 3));
+  DU.uFd.value += ((mode === 'story' ? camera.position.distanceTo(hp) : camera.position.distanceTo(controls.target)) - DU.uFd.value) * (1 - Math.exp(-dt * 4));
   dtNow = dt;
   if (mode === 'story') {
     // where the camera WOULD be: your Maya move (kept on the attack), or the glide home while rewinding
