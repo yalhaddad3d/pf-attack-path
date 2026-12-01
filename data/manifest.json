@@ -65,5 +65,35 @@
       "frames": 240,
       "date": "2026-11-30"
     }
+  ],
+  "plates": [
+    {
+      "v": 1,
+      "file": "pf_plate_v001.json",
+      "video": "pf_plate_v001.mp4",
+      "network": 2,
+      "frames": 509,
+      "preview": true,
+      "date": "2026-11-30"
+    },
+    {
+      "v": 2,
+      "file": "pf_plate_v002.json",
+      "video": "pf_plate_v002.mp4",
+      "network": 2,
+      "frames": 509,
+      "preview": true,
+      "date": "2026-11-30"
+    },
+    {
+      "v": 3,
+      "file": "pf_plate_v003.json",
+      "video": "pf_plate_v003.mp4",
+      "network": 2,
+      "frames": 509,
+      "preview": true,
+      "date": "2026-11-30",
+      "note": "loop fix of v002"
+    }
   ]
 }
