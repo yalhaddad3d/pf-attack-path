@@ -64,6 +64,22 @@
         "links": 0.45,
         "dust": 900
       }
+    },
+    {
+      "v": 4,
+      "file": "pf_network_v004.json",
+      "source": "Houdini /obj/pf_web",
+      "date": "2026-12-01",
+      "params": {
+        "seed": 1999,
+        "depth": 128.0,
+        "spread": 9.0,
+        "rise": 10.0,
+        "hosts": 34,
+        "cloud": 16.0,
+        "links": 0.45,
+        "dust": 900
+      }
     }
   ],
   "cameras": [
@@ -110,6 +126,15 @@
       "preview": true,
       "date": "2026-11-30",
       "note": "loop fix of v002"
+    },
+    {
+      "v": 4,
+      "file": "pf_plate_v004.json",
+      "video": "pf_plate_v004.mp4",
+      "network": 4,
+      "frames": 572,
+      "preview": true,
+      "date": "2026-12-01"
     }
   ]
 }

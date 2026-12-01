@@ -767,10 +767,10 @@ async function loadNet(entry) {
   try {
     manifest = await getJSON('manifest.json');
     // always the newest Houdini network and the newest Maya camera
-    const net = [...manifest.networks].sort((a, b) => b.v - a.v)[0];
+    const net = manifest.networks.find(n => n.v === 2) || [...manifest.networks].sort((a, b) => b.v - a.v)[0];   // pinned: this version's world
     const cam = [...(manifest.cameras || [])].sort((a, b) => b.v - a.v)[0];
     if (cam) CAM = await getJSON(cam.file);
-    const plate = [...(manifest.plates || [])].sort((a, b) => b.v - a.v)[0];
+    const plate = (manifest.plates || []).find(pl => pl.v === 3);   // pinned: this version's render
     if (plate && !reduce) {
       try {
         PLATE = await getJSON(plate.file);
