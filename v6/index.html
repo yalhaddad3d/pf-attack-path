@@ -184,7 +184,9 @@ const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; un
   // thin-lens circle of confusion (1 - F/z), like the Arnold camera, not the lab's linear one: the background
   // softens steadily, the foreground stays crisp until it is really close (calibrated on the render's frames)
   float layerW(float zv){ float c = (1. - uFd / max(zv, .01)) * uAp / .85;
-    float far = clamp(c * 1.5 * uFarB, 0., 1.), near = clamp(-c * .6 * uNearB, 0., 1.);
+    // steep, like the lab's Deep field: a line hands ALL its light to the blur within ~25% past the focus,
+    // so out-of-focus lines are only glow (no crisp line inside it) until you move in close
+    float far = clamp(c * 4. * uFarB, 0., 1.), near = clamp(-c * 1.2 * uNearB, 0., 1.);
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
@@ -244,9 +246,13 @@ class DofPass extends Pass {
     this.blur = new THREE.ShaderMaterial({uniforms: {tSrc: {value: null}, uSize: {value: new THREE.Vector2()}, uDir: {value: new THREE.Vector2()}, uSigma: {value: 4}},
       vertexShader: vs, depthTest: false, depthWrite: false,
       fragmentShader: `uniform sampler2D tSrc; uniform vec2 uSize; uniform vec2 uDir; uniform float uSigma; varying vec2 vUv;
-        void main(){ float sw = max(1., uSigma / 4.5); vec2 st = uDir / uSize * sw; vec4 acc = vec4(0.); float ws = 0.;
-          for (int i = -13; i <= 13; i++) { float x = float(i) * sw; float w = exp(-.5 * x * x / (uSigma * uSigma));
-            acc += texture2D(tSrc, vUv + st * float(i)) * w; ws += w; }
+        // every texel counts (paired bilinear taps up to 3 sigma): a thin line blurs into a soft glow, not into a
+        // comb of faint copies of itself (the old sparse taps left the line readable inside its blur)
+        void main(){ vec2 px = uDir / uSize; vec4 acc = texture2D(tSrc, vUv); float ws = 1., s2 = 2. * uSigma * uSigma;
+          float n = min(ceil(uSigma * 3.), 96.);
+          for (int k = 1; k <= 95; k += 2) { float i = float(k); if (i > n) break;
+            float w1 = exp(-i * i / s2), w2 = exp(-(i + 1.) * (i + 1.) / s2), w = w1 + w2, o = (i * w1 + (i + 1.) * w2) / w;
+            acc += (texture2D(tSrc, vUv + px * o) + texture2D(tSrc, vUv - px * o)) * w; ws += 2. * w; }
           gl_FragColor = acc / ws; }`});
     this.mat = new THREE.ShaderMaterial({uniforms: {tS: {value: null}, tF: {value: null}, tN: {value: null}, tG: {value: null}, uGlow: {value: .8}},
       vertexShader: vs, depthTest: false, depthWrite: false,
@@ -875,7 +881,7 @@ function frame() {
     W.stubLab[i].dataset.o = k >= 1 && st.stubAge[i] < 2.6 ? .85 * fade : 0; });
   ec.needsUpdate = true;
 
-  DU.uAp.value += ((mode === 'story' ? .85 : focusStage < 0 ? .35 : .6) - DU.uAp.value) * (1 - Math.exp(-dt * 3));
+  DU.uAp.value += (.85 - DU.uAp.value) * (1 - Math.exp(-dt * 3));   // Deep field everywhere: away from focus, lines dissolve (zoom in to read them)
   DU.uFd.value += ((mode === 'story' ? camera.position.distanceTo(hp) : camera.position.distanceTo(controls.target)) - DU.uFd.value) * (1 - Math.exp(-dt * 4));
   dtNow = dt;
   if (mode === 'story') {
