@@ -18,7 +18,8 @@
    V9     picking a stage (rail, click, arrows) no longer snaps the ignition: it travels forward or retracts to the
           stage, blocked branches grow in, and a fading reset fades back up.
    V8     depth of field in the live scene, focused on the attack's head like the render's keyed focus distance.
-   V6     v5 + the Arnold plate of the floating world (Houdini -> Maya/Arnold): hands off, the render plays with the
+   V6     travelling dots stay live on top of the render (screen-blended), so the render has them too.
+          v5 + the Arnold plate of the floating world (Houdini -> Maya/Arnold): hands off, the render plays with the
           live labels locked to its camera; grab the view and it crossfades into the live lab scene. The plate is
           used only when it was rendered from the same network version; until then this page is v5.
    V5     depth of field rebuilt the way the reference lab (designsize/Pathfynder, "Deep field") does it: every line,
@@ -883,14 +884,23 @@ function frame() {
   plateK += ((showPlate ? 1 : 0) - plateK) * (1 - Math.exp(-dt * (showPlate ? 5 : 9)));
   if (!showPlate && plateK < .002) plateK = 0;
   if (showPlate && plateK > .998) plateK = 1;
-  renderer.domElement.style.opacity = OVERLAY ? (plateK > 0 ? .5 : 1) : (1 - plateK).toFixed(3);
+  // over the render, the canvas keeps drawing ONLY the travelling dots, screen-blended onto the video (black = see-through)
+  const dotsOnly = !OVERLAY && plateK >= .999;
+  renderer.domElement.style.mixBlendMode = plateK > 0 && !OVERLAY ? 'screen' : 'normal';
+  renderer.domElement.style.opacity = OVERLAY ? (plateK > 0 ? .5 : 1) : dotsOnly ? '1' : (1 - plateK).toFixed(3);
   video.style.visibility = PLATE && plateReady && (plateK > 0 || usePlate) ? 'visible' : 'hidden';
   srcTag.classList.toggle('arnold', plateK > .5);
   srcTag.lastChild.textContent = plateK > .5 ? 'ARNOLD RENDER · MAYA' : 'LIVE · WEBGL';
   camera.updateMatrixWorld();
   W.stageLab.forEach((el, i) => place(el, W.SP[i], .35));
   W.stubLab.forEach((el, i) => place(el, W.stubs[i].end));
-  if (plateK < 1 || OVERLAY) composer.render();
+  if (dotsOnly) {
+    const keep = new Set([W.packets, W.linkDots]), was = [];
+    W.scene.children.forEach(o => { was.push(o.visible); if (!keep.has(o)) o.visible = false; });
+    const bg = W.scene.background; W.scene.background = null;
+    composer.render();
+    W.scene.background = bg; W.scene.children.forEach((o, i) => { o.visible = was[i]; });
+  } else composer.render();
 }
 
 /* ------------------------------------------------------------------ load: manifest -> network + camera */
