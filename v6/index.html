@@ -391,7 +391,7 @@ function labMat(color, px, alpha, world = 0) {   // world > 0: width in scene un
     uniforms: {...DU, ...LABU, uColor: {value: new THREE.Color(color)}, uW: {value: px}, uAlpha: {value: alpha}, uWorld: {value: world}, uCore: {value: new THREE.Color(0xffffff)}, uProf: {value: 0}, uSkip: {value: 0}},
     vertexShader: DOF_GLSL + `attribute vec2 corner; attribute vec3 a0; attribute vec3 a1;
       uniform vec2 uRes; uniform float uRefD; uniform vec3 uColor; uniform float uW; uniform float uAlpha; uniform float uWorld; uniform float uProf; uniform float uSkip;
-      varying vec4 vCol; varying float vSide; varying float vHalf;
+      varying vec4 vCol; varying float vSide; varying float vHalf; varying float vS; varying float vLen;
       vec2 px(vec4 v){ vec4 c = projectionMatrix * v; return (c.xy / c.w * .5 + .5) * uRes; }
       void main(){
         if (float(gl_InstanceID) < uSkip) { gl_Position = vec4(2., 2., 2., 1.); return; }   // unlit route stops where the lit tube has reached
@@ -406,20 +406,24 @@ function labMat(color, px, alpha, world = 0) {   // world > 0: width in scene un
         float z = -mix(v0.z, v1.z, corner.x);
         float w = uWorld > 0. ? uWorld * projectionMatrix[1][1] * uRes.y * .5 / max(z, .01) : uW * (uRes.y / 1080.) * (uRefD / max(z, .01));
         float cover = clamp(w, 0., 1.), wq = max(w, 1.), h = wq * .5 + .75;
-        vec2 p = mix(a, b, corner.x) + n * corner.y * h + dir * (corner.x * 2. - 1.) * .5;
+        vec2 p = mix(a, b, corner.x) + n * corner.y * h + dir * (corner.x * 2. - 1.) * (uProf > 0. ? h : .5);   // tube: square caps close the corners
         gl_Position = vec4(p / uRes * 2. - 1., 0., 1.);
         float fog = 1. - .75 * .92 * clamp((z - uRefD + 4.) / 70., 0., 1.);     // Deep field atmosphere 0.75
         float al = uAlpha * fog * layerW(z) * cover;
-        vCol = vec4(uColor * al, al); vSide = corner.y * h; vHalf = wq * .5; }`,
-    fragmentShader: `varying vec4 vCol; varying float vSide; varying float vHalf; uniform vec3 uCore; uniform float uProf;
+        vCol = vec4(uColor * al, al); vSide = corner.y * h; vHalf = wq * .5;
+        float ext = uProf > 0. ? h : .5; vS = corner.x * (len + 2. * ext) - ext; vLen = len; }`,
+    fragmentShader: `varying vec4 vCol; varying float vSide; varying float vHalf; varying float vS; varying float vLen; uniform vec3 uCore; uniform float uProf; uniform float uLayer;
       void main(){ float a = clamp(vHalf + .5 - abs(vSide), 0., 1.);
         if (uProf > 0.) {
           // the render's tube, as one line: a hot core that melts into the lime body and fades toward the edge
           // (Arnold's facing-ratio emission), instead of a white line laid on a lime one
-          float t = 1. - clamp(abs(vSide) / max(vHalf, .5), 0., 1.);
+          float r = length(vec2(vSide, max(max(-vS, vS - vLen), 0.)));   // round caps: corners join like a bent tube
+          a = clamp(vHalf + .5 - r, 0., 1.);
+          float t = 1. - clamp(r / max(vHalf, .5), 0., 1.);
           float hot = smoothstep(.25, 1., t);                       // white only in the middle, lime shoulders
-          vec3 c = mix(vCol.rgb * 1.3, uCore * vCol.a * uProf, hot);   // uProf = core emission (> 1 pops into the glow)
-          gl_FragColor = vec4(c, vCol.a) * a * (.3 + .7 * pow(t, .5));
+          bool blurL = abs(uLayer - 1.) > .5;
+          vec3 c = mix(vCol.rgb * 1.3, uCore * vCol.a * (blurL ? 1. : uProf), hot);   // uProf = core emission (> 1 pops into the glow)
+          gl_FragColor = vec4(c, vCol.a) * a * (.3 + .7 * pow(t, .5)) * (blurL ? .35 : 1.);   // out of focus it melts into faint haze, like the lab's lines
         } else gl_FragColor = vCol * a; }`,
     transparent: true, depthTest: false, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor});
