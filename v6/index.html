@@ -178,15 +178,17 @@ addEventListener('keyup', e => { if (e.key === 'Shift') controls.mouseButtons.LE
 const composer = new EffectComposer(renderer);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .22, .3, .35);  // the lab's glow (Deep field 0.35)
 const res = new THREE.Vector2(innerWidth, innerHeight);
-const DU = {uBand: {value: +(new URLSearchParams(location.search).get('band') || 1)}, uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};   // the Arnold render blurs the foreground strongly too
-const DOF_GLSL = `uniform float uBand; uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
+const DU = {uClear: {value: +(new URLSearchParams(location.search).get('clear') ?? .2)}, uBand: {value: +(new URLSearchParams(location.search).get('band') || 1)}, uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};   // the Arnold render blurs the foreground strongly too
+const DOF_GLSL = `uniform float uClear; uniform float uBand; uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
   // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
   // thin-lens circle of confusion (1 - F/z), like the Arnold camera, not the lab's linear one: the background
   // softens steadily, the foreground stays crisp until it is really close (calibrated on the render's frames)
   // EXACTLY the lab's layerWeight() (gpu-network.ts): linear in depth around the focal plane, aperture x 3.2,
   // a line shares its light between sharp and blurred as it drifts out. ?band= scales it (above 1 = less blur)
   float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2 / max(uBand, .05);
-    float far = clamp(c * uFarB, 0., 1.), near = clamp(-c * uNearB, 0., 1.);
+    // a clear zone around the focal plane: everything in it is fully sharp, then the blur ramps in.
+    // (with the lab's straight ramp, half-focused bright lines kept a soft copy of themselves around the crisp one)
+    float far = smoothstep(uClear, uClear + .5, c * uFarB), near = smoothstep(uClear, uClear + .5, -c * uNearB);
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
@@ -622,7 +624,7 @@ const OVERLAY = new URLSearchParams(location.search).has('overlay');   // ?overl
 // look-matching tools: ?t=SECONDS holds the render at that moment; ?live shows the live scene at that same moment
 // (same camera, same story state) instead of the render; ?clean hides the interface
 // live look, tuned against the Arnold render frame by frame (?t=…&live vs ?t=…)
-const TUNE = {haze: false, glow: [.32, 4.5, .65], body: [0xc4dc52, .13], core: [0xfffff2, .055], dust: .03, link: 0x1c1d1b, host: 0x34362f, unlit: 0x1d1e16, stub: 0x20211d, stage: .5};
+const TUNE = {haze: false, glow: [.45, 1.6, .65], body: [0xc4dc52, .13], core: [0xfffff2, .055], dust: .03, link: 0x1c1d1b, host: 0x34362f, unlit: 0x1d1e16, stub: 0x20211d, stage: .5};
 const QS = new URLSearchParams(location.search), FORCE_LIVE = QS.has('live'), SEEK = QS.has('t') ? +QS.get('t') : null;
 if (QS.has('clean')) document.documentElement.classList.add('clean');
 if (QS.has('tune')) Object.assign(TUNE, JSON.parse(QS.get('tune')));        // e.g. ?tune={"dust":0}
