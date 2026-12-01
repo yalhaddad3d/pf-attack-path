@@ -477,9 +477,12 @@ function build(net) {
   const linkPolys = (net.links || []).map(l => dense(l.map(V), .25)).concat(stubs.map(s => s.poly));
   // signals as the Arnold render has them (pf_web_plate_dots.py, same numbers): small comets of beads, the head
   // biggest and brightest, the tail shrinking and dimming; on the route only where the attack has been
-  const SIG = {spacing: 18, speed: 12, length: 3, beads: 8, head: .15}, LSIG = {spacing: 14, speed: 4, length: 1.8, beads: 5, head: .05};
+  const SIG = {spacing: 18, speed: 12, length: 3, beads: 8, head: .15}, LSIG = {spacing: 14, speed: 4, length: 1.8, beads: 5, head: .04};
   const PK = Math.max(1, Math.ceil((path.total + SIG.length) / SIG.spacing));
-  const LKn = linkPolys.map(lp => Math.max(1, Math.ceil((lp.total + LSIG.length) / LSIG.spacing)));
+  // each link line its own speed and spacing, each comet its own start (same hash as pf_web_plate_dots.py)
+  const hsh = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+  const LP = linkPolys.map((lp, j) => ({...LSIG, speed: LSIG.speed * (.45 + 1.1 * hsh(j, 0)), spacing: LSIG.spacing * (.8 + .6 * hsh(j, 99)), j}));
+  const LKn = linkPolys.map((lp, j) => Math.max(1, Math.ceil((lp.total + LSIG.length) / LP[j].spacing)));
   const LK = LKn.reduce((a, b) => a + b, 0);
   const packets = makePoints(scene, Array.from({length: PK * SIG.beads}, (_, i) => ({p: new THREE.Vector3(0, -9999, 0), c: new THREE.Color(0, 0, 0), s: SIG.head * (.45 + .55 * (1 - (i % SIG.beads) / SIG.beads))})));
   const linkDots = makePoints(scene, Array.from({length: LK * LSIG.beads}, (_, i) => ({p: new THREE.Vector3(0, -9999, 0), c: new THREE.Color(0, 0, 0), s: LSIG.head * (.45 + .55 * (1 - (i % LSIG.beads) / LSIG.beads))})));
@@ -504,7 +507,7 @@ function build(net) {
   composer.passes.length = 0;
   dof.scene = scene; dof.camera = camera; dof.sharpOnly = [...haze, headPool, ...stagePools];
   composer.addPass(dof); composer.addPass(bloom); composer.addPass(new OutputPass());
-  W = {packets, linkDots, linkPolys, PK, LKn, SIG, LSIG, scene, net, STAGES, SP, path, stageD, litPath, litCore, stageCubes, hostCubes, headPool, stagePools, stubs, ridges, hostPts, stagePts, stubEnds, haze, head, stageLab, stubLab, OVER};
+  W = {packets, linkDots, linkPolys, PK, LKn, LP, hsh, SIG, LSIG, scene, net, STAGES, SP, path, stageD, litPath, litCore, stageCubes, hostCubes, headPool, stagePools, stubs, ridges, hostPts, stagePts, stubEnds, haze, head, stageLab, stubLab, OVER};
   buildRail(); buildStory(); stubShown = stubs.map(() => 0); shownD = 0; shownFade = 1;
   document.getElementById('note').textContent = net.note || '';
 }
@@ -795,10 +798,10 @@ function frame() {
     // the render's clock: while a plate exists the video time drives the signals, so they line up at the crossfade
     const T = PLATE && plateReady ? videoTime() : clock.elapsedTime;
     const HEADC = [1.35, 1.35, 1.16], TAILC = [.72, .82, .34], LHEAD = [.75, .78, .7], LTAIL = [.4, .42, .38];
-    const comet = (pos, col, base, pl, P, n, i, gate, hc, tc, gain) => {
+    const comet = (pos, col, base, pl, P, n, i, gate, hc, tc, gain, phase = 0) => {
       for (let b = 0; b < P.beads; b++) {
         const k = 1 - b / P.beads, idx = base + i * P.beads + b;
-        const d = ((T * P.speed + i * P.spacing) % (n * P.spacing)) - b * P.length / P.beads;
+        const d = ((T * P.speed + i * P.spacing + phase) % (n * P.spacing)) - b * P.length / P.beads;
         const g = d >= 0 && d <= pl.total ? gate(d) : 0, w = g * k * k * gain;
         const p = at(pl, Math.max(d, 0)); pos.setXYZ(idx, p.x, p.y, p.z);
         col.setXYZ(idx, (tc[0] + (hc[0] - tc[0]) * k) * w, (tc[1] + (hc[1] - tc[1]) * k) * w, (tc[2] + (hc[2] - tc[2]) * k) * w);
@@ -810,11 +813,8 @@ function frame() {
     const la = W.linkDots.geometry.attributes.position, lc = W.linkDots.geometry.attributes.color; let base = 0;
     W.linkPolys.forEach((lp, j) => {
       const n = W.LKn[j];
-      for (let i = 0; i < n; i++) {
-        // the render offsets each line's comets by its index (pf_web_plate_dots.py); match it
-        const P = W.LSIG, k0 = (T * P.speed + i * P.spacing);
-        comet(la, lc, base, lp, P, n, i, () => 1, LHEAD, LTAIL, .12);   // very subtle: background traffic
-      }
+      const P = W.LP[j];
+      for (let i = 0; i < n; i++) comet(la, lc, base, lp, P, n, i, () => 1, LHEAD, LTAIL, .05, W.hsh(j, i + 1) * P.spacing);   // barely there
       base += n * W.LSIG.beads;
     });
     la.needsUpdate = true; lc.needsUpdate = true;
