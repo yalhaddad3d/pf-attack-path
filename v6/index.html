@@ -189,7 +189,7 @@ const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; un
     // and no half-and-half: a line is either in focus (crisp) or handed over to the blur almost entirely; the narrow
     // blend between them is what left a crisp line running through its own halo
     // deeper sharp zone: crisp from ~0.75x to ~1.35x the focus distance, fully soft by ~0.55x / ~2.2x
-    float far = smoothstep(.26, .55, c * uFarB), near = smoothstep(.33, .8, -c * uNearB);
+    float far = smoothstep(.4, .75, c * uFarB), near = smoothstep(.6, 1.4, -c * uNearB);   // sharp ~0.62x..1.67x, soft by ~0.42x / 4x
     if (uLayer < .5) return far; if (uLayer < 1.5) return 1. - far - near; return near; }
 `;
 function dofShader(mat) {     // my ShaderMaterials: view depth out of "vec4 mv = ...;", weight the final colour
@@ -892,11 +892,12 @@ function frame() {
   if (!(mode === 'story' && camMode === 'auto')) {
     fTo = camera.position.distanceTo(controls.target);
     camera.getWorldDirection(afDir);
-    let best = Infinity;
+    let best = Infinity, bestOff = .3;                       // the most central thing within ~17 degrees of the view centre
     const scan = (p) => { afV.subVectors(p, camera.position); const z = afV.dot(afDir); if (z < .5) return;
-      const off = afV.addScaledVector(afDir, -z).length() / z; if (off < .22 && z < best) best = z; };
+      const off = afV.addScaledVector(afDir, -z).length() / z; if (off < bestOff) { bestOff = off; best = z; } };
     for (let i = 0; i < W.path.pts.length; i += 3) scan(W.path.pts[i]);
     W.SP.forEach(scan);
+    W.linkPolys.forEach(lp => { for (let i = 0; i < lp.pts.length; i += 4) scan(lp.pts[i]); });
     if (isFinite(best)) fTo = best;
   }
   DU.uFd.value += (fTo - DU.uFd.value) * (1 - Math.exp(-dt * 4));
