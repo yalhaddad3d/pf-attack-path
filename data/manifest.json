@@ -48,6 +48,22 @@
         "links": 0.4,
         "stars": 600
       }
+    },
+    {
+      "v": 3,
+      "file": "pf_network_v003.json",
+      "source": "pf_generator_float.py (floating layout, same code as Houdini)",
+      "date": "2026-12-01",
+      "params": {
+        "seed": 1999,
+        "depth": 128.0,
+        "spread": 9.0,
+        "rise": 10.0,
+        "hosts": 34,
+        "cloud": 16.0,
+        "links": 0.45,
+        "dust": 900
+      }
     }
   ],
   "cameras": [
