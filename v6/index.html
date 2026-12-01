@@ -885,8 +885,8 @@ function frame() {
   if (!showPlate && plateK < .002) plateK = 0;
   if (showPlate && plateK > .998) plateK = 1;
   // over the render, the canvas keeps drawing ONLY the travelling dots, screen-blended onto the video (black = see-through)
-  const dotsOnly = !OVERLAY && plateK >= .999;
-  renderer.domElement.style.mixBlendMode = plateK > 0 && !OVERLAY ? 'screen' : 'normal';
+  const dotsOnly = !OVERLAY && plateK >= .999 && !(PLATE && PLATE.dots);   // a render with the dots baked in needs none
+  renderer.domElement.style.mixBlendMode = plateK > 0 && !OVERLAY && !(PLATE && PLATE.dots) ? 'screen' : 'normal';
   renderer.domElement.style.opacity = OVERLAY ? (plateK > 0 ? .5 : 1) : dotsOnly ? '1' : (1 - plateK).toFixed(3);
   video.style.visibility = PLATE && plateReady && (plateK > 0 || usePlate) ? 'visible' : 'hidden';
   srcTag.classList.toggle('arnold', plateK > .5);
@@ -900,7 +900,7 @@ function frame() {
     const bg = W.scene.background; W.scene.background = null;
     composer.render();
     W.scene.background = bg; W.scene.children.forEach((o, i) => { o.visible = was[i]; });
-  } else composer.render();
+  } else if (plateK < 1 || OVERLAY) composer.render();
 }
 
 /* ------------------------------------------------------------------ load: manifest -> network + camera */
