@@ -768,7 +768,7 @@ function resize() {
 addEventListener('resize', resize); resize();
 
 /* ------------------------------------------------------------------ frame */
-const clock = new THREE.Clock(), tmp = new THREE.Vector3(), tmpC = new THREE.Color();
+const clock = new THREE.Clock(), tmp = new THREE.Vector3(), tmpC = new THREE.Color(), afDir = new THREE.Vector3(), afV = new THREE.Vector3();
 // the frame square brackets the cube at its on-screen size (cube + its glow), and the text sits outside it,
 // so a close-up checkpoint never has text printed over it
 function place(el, p, size = 0) {
@@ -884,7 +884,21 @@ function frame() {
   ec.needsUpdate = true;
 
   DU.uAp.value += (.85 - DU.uAp.value) * (1 - Math.exp(-dt * 3));   // Deep field everywhere: away from focus, lines dissolve (zoom in to read them)
-  DU.uFd.value += ((mode === 'story' ? camera.position.distanceTo(hp) : camera.position.distanceTo(controls.target)) - DU.uFd.value) * (1 - Math.exp(-dt * 4));
+  // focus: the attack's head while the story drives the camera; once the viewer takes over (orbit, zoom, a stage),
+  // AUTOFOCUS on what they are looking at: the nearest part of the network inside a small cone around the centre
+  // of the view, so zooming in on a line makes that line sharp (like a camera's centre-point autofocus)
+  let fTo = camera.position.distanceTo(hp);
+  if (!(mode === 'story' && camMode === 'auto')) {
+    fTo = camera.position.distanceTo(controls.target);
+    camera.getWorldDirection(afDir);
+    let best = Infinity;
+    const scan = (p) => { afV.subVectors(p, camera.position); const z = afV.dot(afDir); if (z < .5) return;
+      const off = afV.addScaledVector(afDir, -z).length() / z; if (off < .22 && z < best) best = z; };
+    for (let i = 0; i < W.path.pts.length; i += 3) scan(W.path.pts[i]);
+    W.SP.forEach(scan);
+    if (isFinite(best)) fTo = best;
+  }
+  DU.uFd.value += (fTo - DU.uFd.value) * (1 - Math.exp(-dt * 4));
   dtNow = dt;
   if (mode === 'story') {
     // where the camera WOULD be: your Maya move (kept on the attack), or the glide home while rewinding
