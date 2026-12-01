@@ -57,6 +57,13 @@
       "network": 2,
       "frames": 240,
       "date": "2026-11-30"
+    },
+    {
+      "v": 1,
+      "file": "pf_camera_v001.json",
+      "network": 2,
+      "frames": 240,
+      "date": "2026-11-30"
     }
   ]
 }
