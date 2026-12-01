@@ -18,7 +18,10 @@
    V9     picking a stage (rail, click, arrows) no longer snaps the ignition: it travels forward or retracts to the
           stage, blocked branches grow in, and a fading reset fades back up.
    V8     depth of field in the live scene, focused on the attack's head like the render's keyed focus distance.
-   V6     travelling dots stay live on top of the render (screen-blended), so the render has them too.
+   V6     live scene matched to the Arnold render (pf-float-02): signals are the same bead comets on the same clock
+          (the video's), lit route = lime body with a white core at the tube's width, darker unlit lines, grey
+          hosts, softer near blur. Plate v005 = the re-render (aperture 1.0, rendered signals).
+          travelling dots stay live on top of the render (screen-blended), so the render has them too.
           v5 + the Arnold plate of the floating world (Houdini -> Maya/Arnold): hands off, the render plays with the
           live labels locked to its camera; grab the view and it crossfades into the live lab scene. The plate is
           used only when it was rendered from the same network version; until then this page is v5.
@@ -171,7 +174,7 @@ addEventListener('keyup', e => { if (e.key === 'Shift') controls.mouseButtons.LE
 const composer = new EffectComposer(renderer);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .55, .35);  // the lab's glow (Deep field 0.35)
 const res = new THREE.Vector2(innerWidth, innerHeight);
-const DU = {uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: 1}, uFarB: {value: 1}};
+const DU = {uLayer: {value: 1}, uFd: {value: 30}, uAp: {value: .85}, uNearB: {value: .5}, uFarB: {value: 1}};   // near blur halved: the Arnold lens keeps the foreground crisper
 const DOF_GLSL = `uniform float uLayer; uniform float uFd; uniform float uAp; uniform float uNearB; uniform float uFarB;
   // the lab's layerWeight(): 0 far blur, 1 sharp, 2 near blur; fore- and background drift out at their own rates
   float layerW(float zv){ float c = (zv - uFd) / uFd * uAp * 3.2;
@@ -419,16 +422,16 @@ function build(net) {
   const path = dense(net.route.map(V));
   const stageD = SP.map(p => { let best = 0, bd = 1e9; path.pts.forEach((q, j) => { const d = q.distanceTo(p); if (d < bd) { bd = d; best = j; } }); return path.cum[best]; });
 
-  makeLine(scene, path.pts, labMat(0x1f1f1f, 1.5, 1));                 // resting trace (render ROUTE_DIM)
-  const litPath = makeLine(scene, path.pts, labMat(0xdcea9e, 1.5 * 1.7, 1)); litPath.geometry.instanceCount = 0;   // critical route
-  const litCore = makeLine(scene, path.pts, labMat(0xdcea9e, 1, 0)); litCore.geometry.instanceCount = 0; litCore.visible = false;
+  makeLine(scene, path.pts, labMat(0x0e1009, 1.5, 1));                          // unlit route: barely there, as rendered                 // resting trace (render ROUTE_DIM)
+  const litPath = makeLine(scene, path.pts, labMat(0xb9c94a, 6.5, 1)); litPath.geometry.instanceCount = 0;   // lime body (the 0.12 tube)
+  const litCore = makeLine(scene, path.pts, labMat(0xfffff0, 2.6, 1)); litCore.geometry.instanceCount = 0;   // white core
   litCore.renderOrder = 2; litCore.material.depthTest = false;
   const stubs = [];
   STAGES.forEach((s, i) => (s.blocked || []).forEach(b => {
     const poly = dense(b.pts.map(V), .2), line = makeLine(scene, poly.pts, labMat(0x3a3a37, 1.125, 1));   // failed attempt: filigree, a touch lifted
     line.geometry.instanceCount = 0; stubs.push({stage: i, poly, line, end: V(b.pts[b.pts.length - 1]), label: b.label});
   }));
-  (net.links || []).forEach(l => makeLine(scene, l.map(V), labMat(0x1f1f1f, 1.0, .85)));
+  (net.links || []).forEach(l => makeLine(scene, l.map(V), labMat(0x1a1b16, 1.0, .9)));
 
   // ridgelines from Houdini: one LineSegments, per-vertex route glow + route arc length
   const rp = [], rw = [], re = [], ra = [];
@@ -447,7 +450,7 @@ function build(net) {
   const ridges = new THREE.LineSegments(rg, ridgeMat); scene.add(ridges);
 
   const hosts = net.hosts.map(V);
-  const hostPts = makePoints(scene, hosts.map(p => ({p, c: GREY, s: .3}))); // hosts as the lab's small squares
+  const hostPts = makePoints(scene, hosts.map(p => ({p, c: new THREE.Color(0x3d403b), s: .3})));   // the render's grey hosts // hosts as the lab's small squares
   const cube = (n, size, catchL) => { const mat = cubeMat.clone(); mat.uniforms = {...cubeMat.uniforms, uCatch: {value: catchL}};
     const m = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), mat, n); scene.add(m); return m; };
   const hostCubes = cube(hosts.length, .18, .12); hostCubes.visible = false; const _hc = 0, M4 = new THREE.Matrix4(), HOSTC = new THREE.Color(.36, .38, .35);
@@ -472,9 +475,14 @@ function build(net) {
   makePoints(scene, (net.dust || []).filter((d, i) => i % 2 === 0).map(d => ({p: V(d), c: new THREE.Color(.11, .115, .105).multiplyScalar(.6 + .5 * Math.min(d[3], 1.5)), s: .09 * d[3]})));
   // traveling dots: packets along the lit route, slow dim dots along links and blocked branches
   const linkPolys = (net.links || []).map(l => dense(l.map(V), .25)).concat(stubs.map(s => s.poly));
-  const PK = Math.ceil(path.total / 6) + 2, LK = linkPolys.reduce((n, lp) => n + Math.ceil(lp.total / 9) + 1, 0);
-  const packets = makePoints(scene, Array.from({length: PK}, () => ({p: new THREE.Vector3(), c: new THREE.Color(1.5, 1.75, 1.0), s: .32})));
-  const linkDots = makePoints(scene, Array.from({length: LK}, () => ({p: new THREE.Vector3(), c: new THREE.Color(.42, .45, .4), s: .2})));
+  // signals as the Arnold render has them (pf_web_plate_dots.py, same numbers): small comets of beads, the head
+  // biggest and brightest, the tail shrinking and dimming; on the route only where the attack has been
+  const SIG = {spacing: 18, speed: 12, length: 3, beads: 8, head: .15}, LSIG = {spacing: 14, speed: 4, length: 1.8, beads: 5, head: .09};
+  const PK = Math.max(1, Math.ceil((path.total + SIG.length) / SIG.spacing));
+  const LKn = linkPolys.map(lp => Math.max(1, Math.ceil((lp.total + LSIG.length) / LSIG.spacing)));
+  const LK = LKn.reduce((a, b) => a + b, 0);
+  const packets = makePoints(scene, Array.from({length: PK * SIG.beads}, (_, i) => ({p: new THREE.Vector3(0, -9999, 0), c: new THREE.Color(0, 0, 0), s: SIG.head * (.45 + .55 * (1 - (i % SIG.beads) / SIG.beads))})));
+  const linkDots = makePoints(scene, Array.from({length: LK * LSIG.beads}, (_, i) => ({p: new THREE.Vector3(0, -9999, 0), c: new THREE.Color(0, 0, 0), s: LSIG.head * (.45 + .55 * (1 - (i % LSIG.beads) / LSIG.beads))})));
 
   const hazeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64;
     const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -496,7 +504,7 @@ function build(net) {
   composer.passes.length = 0;
   dof.scene = scene; dof.camera = camera; dof.sharpOnly = [...haze, headPool, ...stagePools];
   composer.addPass(dof); composer.addPass(bloom); composer.addPass(new OutputPass());
-  W = {packets, linkDots, linkPolys, PK, scene, net, STAGES, SP, path, stageD, litPath, litCore, stageCubes, hostCubes, headPool, stagePools, stubs, ridges, hostPts, stagePts, stubEnds, haze, head, stageLab, stubLab, OVER};
+  W = {packets, linkDots, linkPolys, PK, LKn, SIG, LSIG, scene, net, STAGES, SP, path, stageD, litPath, litCore, stageCubes, hostCubes, headPool, stagePools, stubs, ridges, hostPts, stagePts, stubEnds, haze, head, stageLab, stubLab, OVER};
   buildRail(); buildStory(); stubShown = stubs.map(() => 0); shownD = 0; shownFade = 1;
   document.getElementById('note').textContent = net.note || '';
 }
@@ -784,25 +792,32 @@ function frame() {
   W.litPath.material.opacity = fade; W.litPath.material.transparent = fade < 1;
   W.litCore.geometry.instanceCount = W.litPath.geometry.instanceCount;
   {
-    const T = clock.elapsedTime, pa = W.packets.geometry.attributes.position, pc = W.packets.geometry.attributes.color;
-    for (let i = 0; i < W.PK; i++) {
-      const d = ((T * 9 + i * 6) % (W.PK * 6)) - 6;        // marching packets, 6 units apart
-      const on = d >= 0 && d <= st.d ? fade : 0;             // only on the part the attack has taken
-      const p = at(W.path, Math.max(d, 0)); pa.setXYZ(i, p.x, p.y, p.z);
-      const tail = THREE.MathUtils.smoothstep(st.d - d, 0, 3);   // fade in just behind the head
-      pc.setXYZ(i, 1.5 * on * tail, 1.75 * on * tail, 1.0 * on * tail);
-    }
-    pa.needsUpdate = true; pc.needsUpdate = true;
-    const la = W.linkDots.geometry.attributes.position; let n = 0;
-    W.linkPolys.forEach((lp, j) => {
-      const k = Math.ceil(lp.total / 9) + 1;
-      for (let i = 0; i < k; i++) {
-        const d = (T * 2.2 + i * 9 + j * 3.7) % (k * 9);
-        const p = d <= lp.total ? at(lp, d) : new THREE.Vector3(0, -9999, 0);
-        la.setXYZ(n++, p.x, p.y, p.z);
+    // the render's clock: while a plate exists the video time drives the signals, so they line up at the crossfade
+    const T = PLATE && plateReady ? videoTime() : clock.elapsedTime;
+    const HEADC = [1.35, 1.35, 1.16], TAILC = [.72, .82, .34], LHEAD = [.75, .78, .7], LTAIL = [.4, .42, .38];
+    const comet = (pos, col, base, pl, P, n, i, gate, hc, tc, gain) => {
+      for (let b = 0; b < P.beads; b++) {
+        const k = 1 - b / P.beads, idx = base + i * P.beads + b;
+        const d = ((T * P.speed + i * P.spacing) % (n * P.spacing)) - b * P.length / P.beads;
+        const g = d >= 0 && d <= pl.total ? gate(d) : 0, w = g * k * k * gain;
+        const p = at(pl, Math.max(d, 0)); pos.setXYZ(idx, p.x, p.y, p.z);
+        col.setXYZ(idx, (tc[0] + (hc[0] - tc[0]) * k) * w, (tc[1] + (hc[1] - tc[1]) * k) * w, (tc[2] + (hc[2] - tc[2]) * k) * w);
       }
+    };
+    const pa = W.packets.geometry.attributes.position, pc = W.packets.geometry.attributes.color;
+    for (let i = 0; i < W.PK; i++) comet(pa, pc, 0, W.path, W.SIG, W.PK, i, d => (d <= st.d ? fade : 0), HEADC, TAILC, 1);
+    pa.needsUpdate = true; pc.needsUpdate = true;
+    const la = W.linkDots.geometry.attributes.position, lc = W.linkDots.geometry.attributes.color; let base = 0;
+    W.linkPolys.forEach((lp, j) => {
+      const n = W.LKn[j];
+      for (let i = 0; i < n; i++) {
+        // the render offsets each line's comets by its index (pf_web_plate_dots.py); match it
+        const P = W.LSIG, k0 = (T * P.speed + i * P.spacing);
+        comet(la, lc, base, lp, P, n, i, () => 1, LHEAD, LTAIL, .9);
+      }
+      base += n * W.LSIG.beads;
     });
-    la.needsUpdate = true;
+    la.needsUpdate = true; lc.needsUpdate = true;
   }
   W.litCore.material.opacity = fade; W.litCore.material.transparent = true;
   ridgeMat.uniforms.uHead.value = st.d; ridgeMat.uniforms.uLit.value = fade;   // ridge glow dims with the ignition
