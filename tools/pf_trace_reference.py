@@ -180,6 +180,7 @@ nodes=[]
 for x,y,d,l in s['nodes']:
     if any(abs(x-a)<6 and abs(y-b)<6 for a,b in netpts+[(531,636)]+STRAYS): continue
     if any(abs(x-a)<9 and abs(y-b)<9 for a,b in ROUTE_PX): continue
+    if (x-OX<12 or x-OX>1122) and y-OY>775: continue      # the screenshot's rounded corners
     nodes.append([x-OX,y-OY,round(min(1,d),3)])
 lines=[]
 for l in s['lines']:

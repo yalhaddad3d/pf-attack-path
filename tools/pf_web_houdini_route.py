@@ -29,7 +29,7 @@ WEB_DATA = PROJECT + "/web/data"
 ABC_DIR = PROJECT + "/data/web"
 GEN_FILE = PROJECT + "/scripts/pf_generator_route.py"
 TRACE_FILE = WEB_DATA + "/pf_ref_trace_v001.json"
-PLATE_H = 960.0            # plate height in px: polywire radius is set so lines render ~1 px at this height
+PLATE_H = 1080.0           # plate height in px: polywire radius is set so lines render ~1 px at this height
 for d in (WEB_DATA, ABC_DIR):
     try:
         os.makedirs(d)

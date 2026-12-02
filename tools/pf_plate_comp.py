@@ -2,7 +2,7 @@
 #   python pf_plate_comp.py <frames_dir> <reference.png> <out.mp4> [--home 193] [--fps 24]
 # Needs numpy, opencv-python, ffmpeg on PATH.
 #
-#  1 tone lock   the home frame (8 s, frame 193) is cropped to the reference frame (the right 1134/1582 of the 2:1 plate)
+#  1 tone lock   the home frame (8 s, frame 193) is cropped to the reference frame (the right 1134 x 791 of the plate)
 #                and a per-channel curve is fitted so its tones land on the reference (paper #f2f3ee, the lines' ink).
 #                The same curve goes on every frame: the ACES roll-off and the haze stay, the paper is the reference's.
 #  2 halation    highlights isolated, blurred wide, tinted red-orange, added back at low opacity (dark lines on the
@@ -41,7 +41,7 @@ ref = cv2.imread(a.reference, cv2.IMREAD_COLOR)
 if ref.shape[1] == 1145:          # the screenshot with its bezel: the page area is (5, 5) 1134 x 791
     ref = ref[5:796, 5:1139]
 hf = cv2.imread(home, cv2.IMREAD_COLOR).astype(np.float32) / 255
-x0 = int(round(W * (1 - 1134 / 1582.0)))
+x0 = W - int(round(1134 * H / 791.0))          # the reference frame: the right 1134 x 791 of the plate (any aspect)
 crop = cv2.resize(hf[:, x0:], (ref.shape[1], ref.shape[0]), interpolation=cv2.INTER_AREA)
 r = ref.astype(np.float32) / 255
 mask = np.zeros(r.shape[:2], bool)

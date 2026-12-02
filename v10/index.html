@@ -21,7 +21,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
 body{font-family:Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-#plate{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:right center;z-index:0;opacity:0;transition:opacity .9s}
+#plate{position:fixed;inset:0 0 0 auto;width:100%;height:100%;object-fit:cover;object-position:right center;z-index:0;opacity:0;transition:opacity .9s}
 canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;z-index:1;cursor:grab;touch-action:none}
 canvas:active{cursor:grabbing}
 .hair{position:fixed;z-index:2;left:0;top:0;background:var(--hair);pointer-events:none;will-change:transform}
@@ -131,23 +131,28 @@ const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'hig
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-let REF = [1134, 791], VFOV = 26;
+let REF = [1134, 791], VFOV = 26, PA = 16 / 9;   // PA: the plate's aspect (the render camera's sensor)
 const camera = new THREE.PerspectiveCamera(VFOV, REF[0] / REF[1], .1, 2000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = .08; controls.enablePan = false; controls.enableZoom = true;
 controls.rotateSpeed = .45; controls.minDistance = 20; controls.maxDistance = 70; controls.maxPolarAngle = Math.PI * .46;
 const world = new THREE.Group(); scene.add(world);
-// framing: height fits, the land stays anchored to the right edge (as in the reference); past 2:1 the width fits
+// framing: height always fits, the land stays anchored to the right edge (as in the reference); wider than the 16:9
+// plate, the extra width is paper on the left and the plate fades into it
 let VIEW = {x: 0, y: 0, w: 1134, h: 791, s: 1};
 function frameView() {
   const a = innerWidth / innerHeight;
   let w, h;
-  if (a <= 2) { h = REF[1]; w = h * a; } else { w = REF[1] * 2; h = w / a; }
+  h = REF[1]; w = h * a;
   VIEW = {x: REF[0] - w, y: (REF[1] - h) / 2, w, h, s: innerHeight / h};
   camera.aspect = REF[0] / REF[1]; camera.fov = VFOV;
   camera.setViewOffset(REF[0], REF[1], VIEW.x, VIEW.y, w, h);
   camera.updateProjectionMatrix();
   document.documentElement.style.setProperty('--u', VIEW.s + 'px');
+  const wide = a > PA, pv = document.getElementById('plate');
+  pv.style.width = wide ? (innerHeight * PA).toFixed(1) + 'px' : '100%';
+  pv.style.left = wide ? 'auto' : '0';
+  pv.style.webkitMaskImage = pv.style.maskImage = wide ? 'linear-gradient(to right, transparent, #000 9%)' : 'none';
 }
 
 // ---------------------------------------------------------------- lines: screen-space quads, ink per vertex
@@ -230,7 +235,7 @@ function at(pl, d) { d = Math.max(0, Math.min(pl.L, d)); const {pts, cum} = pl;
   return pts[pts.length - 1]; }
 
 function build(net) {
-  HOME.set(...net.camera.pos); TGT.set(...net.camera.target); VFOV = net.camera.vfov; REF = net.camera.ref;
+  HOME.set(...net.camera.pos); TGT.set(...net.camera.target); VFOV = net.camera.vfov; REF = net.camera.ref; if (net.camera.plate_aspect) PA = net.camera.plate_aspect;
   renderer.setClearColor(col3(PAPER), 1);
   // survey lines, each vertex with the reference's ink
   const segs = [];
@@ -377,8 +382,8 @@ function frame() {
   const k = plateK > .5 ? LENSK : 0;
   const proj = v => { tmp.copy(v).project(camera);
     let x = (tmp.x * .5 + .5) * innerWidth, y = (-tmp.y * .5 + .5) * innerHeight;
-    if (k) {   // radial distortion about the plate's centre (2:1 plate anchored right, its height = the reference's)
-      const s = VIEW.s, cx = (REF[0] - REF[1] - VIEW.x) * s, cy = (REF[1] / 2 - VIEW.y) * s, hh = REF[1] / 2 * s;
+    if (k) {   // radial distortion about the plate's centre (plate anchored right, its height = the reference's)
+      const s = VIEW.s, cx = (REF[0] - REF[1] * PA / 2 - VIEW.x) * s, cy = (REF[1] / 2 - VIEW.y) * s, hh = REF[1] / 2 * s;
       const dx = (x - cx) / hh, dy = (y - cy) / hh, f = 1 + k * (dx * dx + dy * dy);
       x = cx + dx * f * hh; y = cy + dy * f * hh;
     }

@@ -1,6 +1,6 @@
 # Pathfynder WEB PLATE, ROUTE, CINE (Maya + Arnold): the v10 light hero shot like a real camera.
 # Run in Maya's Script Editor (Python tab) in a NEW scene saved in the Pathfynder project
-# (e.g. scenes/pathfynder-route-cine-01.ma), after Export to Web on /obj/pf_web_route in Houdini.
+# (e.g. scenes/pathfynder-route-cine-01.ma), after Export to Web on /obj/pf_web_route in Houdini. 16:9 plate.
 # The plain version (pf_web_plate_route.py) is untouched; this one adds the camera, light and surface work.
 #
 # What stays exact: the survey lines, sub-paths and paper keep the reference's traced tones (flat shaders). The
@@ -11,7 +11,7 @@
 #   lensGeo     squashed sphere in front of the lens: glass, IOR 1.01, Abbe (transmission dispersion) 1.24, a faint
 #               thin film (the coated-lens sheen)
 #   lens dirt   a card just past the sphere, fingerprint/smudge map driving its roughness: shows only where light is bright
-#   sensor      full frame, 2:1 extraction: 36 x 18 mm (1.417 x 0.709 in), 35 mm lens, f/2.8, lens shift keeps the
+#   sensor      full frame, 16:9 extraction: 36 x 20.25 mm (1.417 x 0.797 in), 35 mm lens, f/2.8, lens shift keeps the
 #               land anchored right. Camera 24 m up and 38 m out: a drone over the land (1 unit = 1 m)
 #   bokeh       7 blades, curvature 0.6, aspect 0.5: oval out-of-focus highlights (the dust near the lens shows it)
 #   focus       pulls with the drawing head of the attack path, a spring with a little overshoot, and the focal length
@@ -46,7 +46,7 @@ PROJECT = "E:/Studio Freight/Pathfynder"
 WEB_DATA = PROJECT + "/web/data"
 ABC_DIR = PROJECT + "/data/web"
 TEX = PROJECT + "/sourceimages/pf_route"
-PREVIEW = True            # True: 1280x640, lighter sampling. False: 1920x960 final
+PREVIEW = True            # True: 1280x720, lighter sampling. False: 1920x1080 final
 FPS = 24
 
 # ---- the loop: identical maths on the website (v10) ----
@@ -58,7 +58,7 @@ ORBIT, TILT, DOLLY, SHAKE = 3.2, 1.1, 0.025, 0.05
 BREATH = (1.0, 7.0, 0.004)          # focal breathing window and amount (same on the website)
 
 # ---- camera / lens ----
-SENSOR_IN = (1.417, 0.709)          # full frame, 2:1 extraction (36 x 18 mm)
+SENSOR_IN = (36.0 / 25.4, 20.25 / 25.4)   # full frame, 16:9 extraction (36 x 20.25 mm)
 F_STOP = 2.8
 BOKEH = dict(blades=7, curvature=0.6, aspect=0.5)
 FOCUS_SPRING = dict(omega=5.0, zeta=0.55)       # under-damped: the pull overshoots a touch, then settles
@@ -438,10 +438,10 @@ for k in ("rnode", "host", "netnode"):
     for s in KIND.get(k, []):
         try_set(s + ".aiSubdivType", 0)
 
-# =========================================================================== camera: real sensor, real lens
+# =========================================================================== camera: real sensor, real lens (16:9)
 cam = cmds.rename(cmds.camera(name="PF_PLATE_CAM")[0], "PF_PLATE_CAM")
 cs = cmds.listRelatives(cam, shapes=True)[0]
-PW = 2.0 * REF_H                                # the 2:1 plate in reference px; anchored right
+PW = REF_H * SENSOR_IN[0] / SENSOR_IN[1]        # the 16:9 plate in reference px; anchored right
 cmds.setAttr(cs + ".horizontalFilmAperture", SENSOR_IN[0])
 cmds.setAttr(cs + ".verticalFilmAperture", SENSOR_IN[1])
 cmds.setAttr(cs + ".filmFit", 2)
@@ -698,7 +698,7 @@ up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[
 tv = math.tan(math.radians(VFOV) / 2)
 for i in range(48):
     dd = 1.2 + 5.0 * hsh(i, 1.0) ** 1.5
-    sx = (-1.4 + 2.4 * hsh(i, 2.0)) * tv * dd * 2.0       # across the 2:1 frame (lens shift: more to the left)
+    sx = (-1.3 + 2.1 * hsh(i, 2.0)) * tv * dd * 16 / 9.0  # across the 16:9 frame (lens shift: more to the left)
     sy = (-0.9 + 1.8 * hsh(i, 3.0)) * tv * dd
     base = [HOME[k] + fwd[k] * dd + right[k] * sx + up[k] * sy for k in range(3)]
     r = 0.002 + 0.003 * hsh(i, 4.0)
@@ -766,8 +766,8 @@ except Exception as e:
 
 _, pv = latest(r"pf_plate_v(\d{3})\.json$", WEB_DATA)
 PV = pv + 1 if pv >= 0 else 1
-W, H = (1280, 640) if PREVIEW else (1920, 960)
-for a_, v in (("defaultResolution.width", W), ("defaultResolution.height", H), ("defaultResolution.deviceAspectRatio", 2.0),
+W, H = (1280, 720) if PREVIEW else (1920, 1080)
+for a_, v in (("defaultResolution.width", W), ("defaultResolution.height", H), ("defaultResolution.deviceAspectRatio", 16.0 / 9.0),
               ("defaultRenderGlobals.animation", 1), ("defaultRenderGlobals.startFrame", 1), ("defaultRenderGlobals.endFrame", NFR),
               ("defaultRenderGlobals.extensionPadding", 4), ("defaultRenderGlobals.putFrameBeforeExt", 1),
               ("defaultRenderGlobals.outFormatControl", 0), ("defaultRenderGlobals.periodInExt", 1),
@@ -785,7 +785,7 @@ for a_, v in (("motion_blur_enable", 1), ("mb_en", 1), ("motion_frames", 0.5), (
 for c in cmds.ls(type="camera"):
     cmds.setAttr(c + ".renderable", c == cs)
 
-plate_json = dict(v=PV, network=av, layout="route", fps=FPS, frames=NFR, width=W, height=H, aspect=2.0, cine=True,
+plate_json = dict(v=PV, network=av, layout="route", fps=FPS, frames=NFR, width=W, height=H, aspect=round(16.0 / 9.0, 6), cine=True,
                   cam=dict(orbit=ORBIT, tilt=TILT, dolly=DOLLY, shake=SHAKE),
                   timing=dict(loop=LOOP_T, home=HOME_T, route=list(ROUTE_RUN), lit_in=list(LIT_IN), lit_out=list(LIT_OUT),
                               scan=list(SCAN), pulse=[6.2, 7.6], breath=list(BREATH)),

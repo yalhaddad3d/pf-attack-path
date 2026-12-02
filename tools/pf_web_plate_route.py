@@ -12,8 +12,8 @@
 #               8.0 s      HOME: camera, path and lines sit exactly on the reference
 #               14.6-15.8  the path fades back to its faint trace
 #             the camera breathes around the land (yaw / tilt / dolly sines, all zero at 8 s) + a little handheld
-#   framing   2:1 plate. Its height is the reference's height, the land anchored right (film offset), so the website
-#             crops it for any window from 1.43:1 to 2:1 and the labels stay locked
+#   framing   16:9 plate (full frame 36 x 20.25 mm). Its height is the reference's height, the land anchored right
+#             (film offset), so the website crops it for any window and the labels stay locked
 #   web data  web/data/pf_plate_vNNN.json + a "plates" entry (layout "route") in manifest.json
 #
 # Then: Render > Batch Render. Frames go to images/plate/pf_plate_vNNN/. Tell Claude when they exist (they get
@@ -32,7 +32,7 @@ import maya.api.OpenMayaAnim as oma
 PROJECT = "E:/Studio Freight/Pathfynder"
 WEB_DATA = PROJECT + "/web/data"
 ABC_DIR = PROJECT + "/data/web"
-PREVIEW = True            # True: 1280x640, lighter sampling. False: 1920x960 final
+PREVIEW = True            # True: 1280x720, lighter sampling. False: 1920x1080 final
 FPS = 24
 
 # ---- the loop: identical maths on the website (v10) ----
@@ -317,15 +317,15 @@ sg_for(host_shader(), KIND.get("host", []))
 sg_for(const_shader("PLATE_netnode", (178, 179, 175), 0.8), KIND.get("netnode", []))
 sg_for(path_shader("PLATE_route"), KIND.get("route", []) + KIND.get("rnode", []))
 
-# =========================================================================== camera: the reference frame, 2:1 plate anchored right
+# =========================================================================== camera: the reference frame, 16:9 plate anchored right
 cam = cmds.rename(cmds.camera(name="PF_PLATE_CAM")[0], "PF_PLATE_CAM")
 cs = cmds.listRelatives(cam, shapes=True)[0]
-VA = 0.945                                      # 24 mm vertical aperture (inches)
+VA = 20.25 / 25.4                               # full frame, 16:9 extraction (inches)
 FOCAL = VA * 25.4 / 2 / math.tan(math.radians(VFOV) / 2)
-PW = 2.0 * REF_H                                # plate width in reference px (2:1)
+PW = REF_H * 16.0 / 9.0                         # plate width in reference px (16:9)
 cmds.setAttr(cs + ".focalLength", FOCAL)
 cmds.setAttr(cs + ".verticalFilmAperture", VA)
-cmds.setAttr(cs + ".horizontalFilmAperture", VA * 2.0)
+cmds.setAttr(cs + ".horizontalFilmAperture", VA * 16.0 / 9.0)
 cmds.setAttr(cs + ".filmFit", 2)                # vertical
 cmds.setAttr(cs + ".horizontalFilmOffset", -((REF_W / 2.0) - (REF_W - PW / 2.0)) * VA / REF_H)
 cmds.setAttr(cs + ".nearClipPlane", 0.05)
@@ -461,8 +461,8 @@ except Exception as e:
     print("plate: colour management not changed (%s)" % e)
 _, pv = latest(r"pf_plate_v(\d{3})\.json$", WEB_DATA)
 PV = pv + 1 if pv >= 0 else 1
-W, H = (1280, 640) if PREVIEW else (1920, 960)
-for a_, v in (("defaultResolution.width", W), ("defaultResolution.height", H), ("defaultResolution.deviceAspectRatio", 2.0),
+W, H = (1280, 720) if PREVIEW else (1920, 1080)
+for a_, v in (("defaultResolution.width", W), ("defaultResolution.height", H), ("defaultResolution.deviceAspectRatio", 16.0 / 9.0),
               ("defaultRenderGlobals.animation", 1), ("defaultRenderGlobals.startFrame", 1), ("defaultRenderGlobals.endFrame", NFR),
               ("defaultRenderGlobals.extensionPadding", 4), ("defaultRenderGlobals.putFrameBeforeExt", 1),
               ("defaultRenderGlobals.outFormatControl", 0), ("defaultRenderGlobals.periodInExt", 1),
@@ -478,7 +478,7 @@ if MOTION_BLUR:
 for c in cmds.ls(type="camera"):
     cmds.setAttr(c + ".renderable", c == cs)
 
-plate_json = dict(v=PV, network=av, layout="route", fps=FPS, frames=NFR, width=W, height=H, aspect=2.0,
+plate_json = dict(v=PV, network=av, layout="route", fps=FPS, frames=NFR, width=W, height=H, aspect=round(16.0 / 9.0, 6),
                   cam=dict(orbit=ORBIT, tilt=TILT, dolly=DOLLY, shake=SHAKE),
                   timing=dict(loop=LOOP_T, home=HOME_T, route=list(ROUTE_RUN), lit_in=list(LIT_IN), lit_out=list(LIT_OUT),
                               scan=list(SCAN), pulse=[6.2, 7.6]),
