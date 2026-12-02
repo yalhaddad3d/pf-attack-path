@@ -70,9 +70,10 @@ DIRT = 0.35                         # lens dirt roughness at full smudge
 
 # ---- look (sRGB 0-255) ----
 PAPER = (242, 243, 238)
-INK = (40, 40, 38)
-LINE_GAIN = 3.5                    # 0.8 on the web. Arnold's ~1 px tubes, the 180 degree shutter (the camera is
-                                   # mid-drift at home: ~1.5 px of blur) and the lens need this to read like the reference
+INK = (12, 12, 13)                  # the web uses 40,40,38; darker here so the lines can go past the reference
+LINE_GAIN = 6.0                    # 0.8 on the web. Arnold's ~1 px tubes, the 180 degree shutter (the camera is
+                                   # mid-drift at home: ~1.5 px of blur) and the lens eat ink; at 3.5 the lines measured
+                                   # 69% of the reference, this aims past it (about 130-140%)
 NET = (110, 111, 108)
 PATH_LIT, PATH_DIM = (78, 78, 77), (200, 201, 197)
 HAZE = 0.0008                       # was 0.0025: it greyed the whole frame
@@ -458,7 +459,7 @@ def path_flat(name):
 
 
 sg_for(grid_shader(), KIND.get("grid", []))
-sg_for(const_flat("PLATE_net", NET, 0.7), KIND.get("net", []))
+sg_for(const_flat("PLATE_net", (70, 71, 69), 0.9), KIND.get("net", []))
 sg_for(const_flat("PLATE_link", INK, 0.07), KIND.get("link", []))
 sg_for(const_flat("PLATE_route_trace", PATH_DIM, 1.0), KIND.get("route", []))     # the faint trace; the drawn path is built below
 
