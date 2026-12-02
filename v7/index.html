@@ -276,7 +276,7 @@ function updateComets(t, prog, pprog, lit) {
 
 // ---------------------------------------------------------------- plate (Arnold render)
 const video = document.getElementById('plate'), src = document.getElementById('src');
-let PLATE = null, plateReady = false;
+let PLATE = null, plateReady = false, lensK = +(QS.get('lensk') || 0);   // ?lensk= to tune by eye
 let vMedia = 0, vWall = 0;
 function videoTime() {
   const now = performance.now() / 1000;
@@ -343,6 +343,11 @@ function frame() {
     tmp.copy(L.p).applyMatrix4(globe.matrixWorld);
     const facing = 1 - ss(-.15, .2, tmp.clone().sub(camera.position).normalize().dot(tmp.clone().normalize()));   // front of the globe only
     tmp.project(camera);
+    if (lensK) {   // the render looks through the glass lensGeo: bend the labels the way the lens bends the picture
+      const th = Math.tan(THREE.MathUtils.degToRad(HFOV) / 2), tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+      const u = tmp.x * tv * camera.aspect / th, v = tmp.y * tv / th, f = 1 + lensK * plateK * (u * u + v * v);
+      tmp.x *= f; tmp.y *= f;
+    }
     const x = (tmp.x * .5 + .5) * innerWidth, y = (-tmp.y * .5 + .5) * innerHeight;
     let o = facing;
     if (L.path === 'route') o *= .35 + .65 * (prog >= L.arc - .001 ? lit : 0);
@@ -366,7 +371,7 @@ function frame() {
     if (pj) {
       Object.assign(TIM, pj.timing); if (pj.signals) Object.assign(SIGS, pj.signals);
       HFOV = pj.hfov; ASPECT = pj.aspect || ASPECT;
-      PLATE = pj;
+      PLATE = pj; if (!QS.has('lensk') && pj.lens && pj.lens.on && pj.lens.k) lensK = pj.lens.k;
       video.src = DATA + pj.video;
       video.addEventListener('canplay', () => { plateReady = true; }, {once: true});
       video.addEventListener('error', () => { PLATE = null; }, {once: true});
