@@ -191,6 +191,13 @@
       "layout": "route",
       "source": "pf_generator_route.py (same code as Houdini /obj/pf_web_route) on pf_ref_trace_v001.json",
       "date": "2026-12-02"
+    },
+    {
+      "v": 2,
+      "file": "pf_route_v002.json",
+      "layout": "route",
+      "source": "pf_generator_route.py: real lens, 35 mm on full frame 2:1 extraction (36 x 18 mm)",
+      "date": "2026-12-02"
     }
   ]
 }

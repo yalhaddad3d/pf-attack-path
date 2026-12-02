@@ -21,10 +21,14 @@ DEFAULTS = dict(
     lift_stray=0.6,     # hosts floating off the edge
 )
 
-# render camera (home pose). The reference frame is its full frame: 1134 x 791 px, vertical fov VFOV
+# render camera (home pose): a real lens on a real sensor. 35 mm on full frame, 2:1 extraction (36 x 18 mm), the
+# height of a drone over the land (1 unit = 1 m: 24 m up, 38 m from the target). The reference frame is the
+# camera's full frame height (791 px); the 2:1 plate extends it to the left with a lens shift.
 CAM_POS = (0.0, 24.0, 30.0)
 CAM_TGT = (0.0, 0.0, -2.0)
-VFOV = 26.0
+FOCAL_MM = 35.0
+SENSOR_MM = (36.0, 18.0)
+VFOV = math.degrees(2 * math.atan(SENSOR_MM[1] / 2 / FOCAL_MM))
 REF_W, REF_H = 1134.0, 791.0
 
 # reference anchors (page px): the contour rings' centre, the fold
@@ -147,7 +151,7 @@ def make_network(trace, params=None):
         schema=5,
         layout="route",
         params=P,
-        camera=dict(pos=list(CAM_POS), target=list(CAM_TGT), vfov=VFOV, ref=[REF_W, REF_H]),
+        camera=dict(pos=list(CAM_POS), target=list(CAM_TGT), vfov=round(VFOV, 5), focal_mm=FOCAL_MM, sensor_mm=list(SENSOR_MM), ref=[REF_W, REF_H]),
         land=dict(dome=[round(land.dx, 3), round(land.dz, 3)], fold=[list(land.ra), list(land.rb)]),
         lines=lines, net=net, hosts=hosts, netnodes=netnodes, strays=strays, dust=dust,
         route=route, labels=trace["labels"], ctx=ctx,

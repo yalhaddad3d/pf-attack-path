@@ -102,7 +102,8 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---- the loop (same maths in the Maya plate script pf_web_plate_route.py; a plate json overrides these)
 // HOME_T: the instant everything sits exactly on the reference (camera home, path drawn, no scan, no pulse)
-let TIM = {loop: 16, home: 8, route: [1.0, 6.2], lit_in: [0.0, 0.6], lit_out: [14.6, 15.8], scan: [0.6, 6.6], pulse: [6.2, 7.6]};
+let TIM = {loop: 16, home: 8, route: [1.0, 6.2], lit_in: [0.0, 0.6], lit_out: [14.6, 15.8], scan: [0.6, 6.6], pulse: [6.2, 7.6], breath: [1.0, 7.0, .004]};
+let LENSK = QS.has('lensk') ? +QS.get('lensk') : 0;   // the render lens' radial distortion (plate json lens.k), labels follow it
 let CAMP = {orbit: 3.2, tilt: 1.1, dolly: 0.025, shake: 0.05};
 let SIGS = {route: {spacing: 5, speed: 3.2, length: 1.2, beads: 7, head: 6.5}, net: {spacing: 7, speed: 1.4, length: .8, beads: 4, head: 3.2}};
 const INK = [40, 40, 38], PAPER = [242, 243, 238];
@@ -118,6 +119,8 @@ function camOffset(t) {   // yaw (deg), pitch (deg), dolly (share of distance)
           CAMP.tilt * Math.sin(ph(t, 2)),
           CAMP.dolly * Math.sin(ph(t, 1)) * Math.cos(ph(t, 1)) * 2];
 }
+// focal breathing during the rack focus that follows the drawing path (zero at home): the lens zooms a hair
+const breathAt = t => { const [a, b, k] = TIM.breath; const u = (t - a) / (b - a); return u > 0 && u < 1 ? k * Math.sin(Math.PI * u) ** 2 : 0; };
 function shakeAt(t) {     // handheld noise (deg): looped sines, zero at home
   return [0, 1].map(ax => CAMP.shake * [[3, .5], [5, .3], [8, .15], [13, .07]].reduce((v, [k, a]) =>
     v + a * Math.sin(ph(t, k)) * (hsh(ax + 1, k) < .5 ? -1 : 1), 0));
@@ -358,6 +361,8 @@ function frame() {
   controls.target.copy(TGT);
   if (camMode === 'home') camera.position.copy(homeP);
   controls.update();
+  const zm = 1 + (camMode === 'home' ? breathAt(t) : 0);
+  if (Math.abs(camera.zoom - zm) > 1e-7) { camera.zoom = zm; camera.updateProjectionMatrix(); }
   if (camMode === 'home') { camera.position.copy(homeP); camera.lookAt(TGT); const [tx, py] = shakeAt(t); camera.rotateX(THREE.MathUtils.degToRad(tx)); camera.rotateY(THREE.MathUtils.degToRad(py)); }
   const want = usePlate && camMode === 'home' ? 1 : 0;
   plateK += (want - plateK) * Math.min(dt * (want ? 2.2 : 9), 1);
@@ -369,7 +374,15 @@ function frame() {
   updateSignals(t, prog, lit);
   renderer.render(scene, camera);
   // HTML layer locked to the land
-  const proj = v => { tmp.copy(v).project(camera); return [(tmp.x * .5 + .5) * innerWidth, (-tmp.y * .5 + .5) * innerHeight, tmp.z < 1]; };
+  const k = plateK > .5 ? LENSK : 0;
+  const proj = v => { tmp.copy(v).project(camera);
+    let x = (tmp.x * .5 + .5) * innerWidth, y = (-tmp.y * .5 + .5) * innerHeight;
+    if (k) {   // radial distortion about the plate's centre (2:1 plate anchored right, its height = the reference's)
+      const s = VIEW.s, cx = (REF[0] - REF[1] - VIEW.x) * s, cy = (REF[1] / 2 - VIEW.y) * s, hh = REF[1] / 2 * s;
+      const dx = (x - cx) / hh, dy = (y - cy) / hh, f = 1 + k * (dx * dx + dy * dy);
+      x = cx + dx * f * hh; y = cy + dy * f * hh;
+    }
+    return [x, y, tmp.z < 1]; };
   for (const L of W.labels) {
     const [x, y, ok] = proj(L.p);
     let o = ok ? 1 : 0;
@@ -404,7 +417,7 @@ function frame() {
     const net = await getJSON(rv.file);
     if (pj) {
       Object.assign(TIM, pj.timing); if (pj.signals) Object.assign(SIGS, pj.signals); if (pj.cam) Object.assign(CAMP, pj.cam);
-      PLATE = pj;
+      PLATE = pj; if (pj.lens && pj.lens.k != null && !QS.has('lensk')) LENSK = pj.lens.k;
       video.src = DATA + pj.video;
       video.addEventListener('canplay', () => { plateReady = true; }, {once: true});
       video.addEventListener('error', () => { PLATE = null; }, {once: true});
