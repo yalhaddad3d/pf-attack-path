@@ -117,6 +117,24 @@
         "pitch": 5.7,
         "focal": 35.0
       }
+    },
+    {
+      "v": 7,
+      "file": "pf_network_v007.json",
+      "source": "pf_generator_terrain.py (same code as Houdini /obj/pf_web_terrain)",
+      "layout": "terrain",
+      "date": "2026-12-02",
+      "params": {
+        "seed": 31,
+        "rows": 150,
+        "cols": 74,
+        "warp": 0.8,
+        "summit": 4.8,
+        "contours": 11,
+        "hosts": 90,
+        "links": 0.35,
+        "strays": 7
+      }
     }
   ],
   "cameras": [
