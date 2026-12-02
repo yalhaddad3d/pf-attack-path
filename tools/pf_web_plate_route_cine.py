@@ -11,7 +11,7 @@
 # Everything that is a real object gets real treatment:
 #
 # LENS + CAMERA
-#   lensGeo     squashed sphere in front of the lens: glass, IOR 1.01, Abbe (transmission dispersion) 1.24, a faint
+#   lensGeo     squashed sphere in front of the lens: glass, IOR 1.01, Abbe (transmission dispersion) 12, a faint
 #               thin film (the coated-lens sheen)
 #   lens dirt   a card just past the sphere, fingerprint/smudge map driving its roughness: shows only where light is bright
 #   sensor      full frame, 16:9 extraction: 36 x 20.25 mm (1.417 x 0.797 in), 35 mm lens, f/2.8, lens shift keeps the
@@ -65,14 +65,14 @@ SENSOR_IN = (36.0 / 25.4, 20.25 / 25.4)   # full frame, 16:9 extraction (36 x 20
 F_STOP = 2.8
 BOKEH = dict(blades=7, curvature=0.6, aspect=0.5)
 FOCUS_SPRING = dict(omega=5.0, zeta=0.55)       # under-damped: the pull overshoots a touch, then settles
-LENS_IOR, LENS_ABBE, LENS_THIN_FILM = 1.01, 1.24, 180.0
+LENS_IOR, LENS_ABBE, LENS_THIN_FILM = 1.01, 12.0, 180.0     # Abbe 12: 1.24 split every thin line into R/G/B copies
 DIRT = 0.35                         # lens dirt roughness at full smudge
 
 # ---- look (sRGB 0-255) ----
 PAPER = (242, 243, 238)
 INK = (40, 40, 38)
-LINE_GAIN = 2.2                    # 0.8 on the web. Arnold's 1 px tubes + the Abbe 1.24 lens (which splits each
-                                   # line into R/G/B copies) need this much more ink to read like the reference
+LINE_GAIN = 3.5                    # 0.8 on the web. Arnold's ~1 px tubes, the 180 degree shutter (the camera is
+                                   # mid-drift at home: ~1.5 px of blur) and the lens need this to read like the reference
 NET = (110, 111, 108)
 PATH_LIT, PATH_DIM = (78, 78, 77), (200, 201, 197)
 HAZE = 0.0008                       # was 0.0025: it greyed the whole frame
