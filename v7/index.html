@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pathfynder · Find the path. v7</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* V7  the hero globe: "Find the path. Change the outcome."
+   PICTURE a globe of infrastructure authored in Houdini (/obj/pf_web_sphere), lit and rendered in Maya/Arnold.
+           One attack path climbs the front of the globe and runs over the top to CROWN-01; a dimmer probe creeps
+           along the bottom toward CLOUD-01. Signals travel the lit paths and a scattering of links.
+   MOTION  a 16 s seamless loop: dark -> the attack ignites -> holds -> fades; the globe sways ±10° on a sine.
+   PLATE   hands off, the Arnold render plays with the live labels locked to it; grab the globe and it crossfades
+           into the live WebGL globe (same clock, same maths), let go and it glides home and back to the render.
+   TYPE    Geist / Geist Mono. COLOUR near-black, lime only for the paths. */
+:root{--bg:#0a0b0c;--ink:#ecede7;--mute:#a4a79e;--dim:#4b4e48;--lime:#dcea9e;--limed:#bfcb83}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
+body{font:15px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+#plate{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;mix-blend-mode:screen;opacity:0;transition:opacity .9s}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;z-index:1;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+#labels{position:fixed;inset:0;pointer-events:none;z-index:3}
+.lab{position:absolute;left:0;top:0;display:flex;align-items:center;gap:7px;white-space:nowrap;
+  font:500 10.5px/1 "Geist Mono",monospace;letter-spacing:.01em;color:var(--limed);will-change:transform,opacity}
+.lab i{display:block;flex:none;margin-left:-4px}
+.lab.ip i{width:5px;height:5px;background:var(--limed);margin-left:-2.5px}
+.lab.host i{width:9px;height:9px;border:1px solid var(--limed);display:grid;place-items:center;margin-left:-4.5px}
+.lab.host i:after{content:"";width:3px;height:3px;background:var(--limed)}
+.lab.ctx{color:rgba(170,175,155,.32)}.lab.ctx i{background:rgba(170,175,155,.32)}
+.hero{position:fixed;inset:0;z-index:4;display:grid;place-items:center;pointer-events:none;text-align:center;padding:0 24px}
+.hero h1{margin:0;font-weight:400;font-size:clamp(30px,3.55vw,64px);line-height:1.04;letter-spacing:-.02em;color:var(--ink);
+  text-shadow:0 0 40px rgba(10,11,12,.9)}
+.hero p{margin:18px auto 0;max-width:19em;font-size:clamp(12px,.9vw,15px);line-height:1.45;color:#c6c8c0;text-shadow:0 0 18px #0a0b0c}
+.hero .in{transform:translateY(2.5vh)}
+.tag{position:fixed;z-index:5;top:26px;left:30px;display:flex;align-items:center;gap:12px;
+  font:500 10.5px/1 Geist,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#d7d9d0}
+.tag i{width:7px;height:7px;background:var(--lime);display:block}
+.src{position:fixed;z-index:5;right:26px;bottom:24px;font:10.5px/1.4 "Geist Mono",monospace;color:var(--dim);letter-spacing:.04em;
+  display:flex;align-items:center;gap:8px}
+.src i{width:6px;height:6px;background:var(--dim);display:block;transition:background .4s}
+.src.arnold i{background:var(--lime)}.src.arnold{color:var(--mute)}
+.note{position:fixed;z-index:5;left:30px;bottom:24px;font:10.5px/1.4 "Geist Mono",monospace;color:var(--dim)}
+#load{position:fixed;inset:0;display:grid;place-items:center;font:12px "Geist Mono",monospace;color:var(--mute);z-index:9;transition:opacity .6s;pointer-events:none}
+@media(max-width:700px){.src,.note{display:none}.lab{font-size:9.5px}.tag{top:18px;left:18px}}
+html.clean .hero,html.clean .tag,html.clean .src,html.clean .note,html.clean #labels{display:none!important}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<video id="plate" muted loop playsinline preload="auto" aria-hidden="true"></video>
+<div id="load">Loading Houdini globe…</div>
+<div id="labels" aria-hidden="true"></div>
+<div class="tag"><i></i>Attack paths</div>
+<main class="hero"><div class="in">
+  <h1>Find the path.<br>Change the outcome.</h1>
+  <p>Reveal the attack paths that put your organization at risk.</p>
+</div></main>
+<div class="note">Drag to turn the globe · sample scenario, addresses illustrative</div>
+<div class="src" id="src"><i></i><span>LIVE · WEBGL</span></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const DATA = '../data/';
+const QS = new URLSearchParams(location.search);
+const FORCE_LIVE = QS.has('live'), SEEK = QS.has('t') ? +QS.get('t') : null, OVERLAY = QS.has('overlay');
+if (QS.has('clean')) document.documentElement.classList.add('clean');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---- the loop: identical maths in the Maya plate script (pf_web_plate_sphere.py); a plate json overrides these
+let TIM = {loop: 16, spin: 10, lit_in: [.4, 1.2], lit_out: [12.6, 14.6], route: [1, 7.5], probe: [3.5, 9], probe_peak: .4};
+let SIGS = {route: {spacing: 7, speed: 4.5, length: 1, beads: 7, head: .09},
+            probe: {spacing: 6, speed: 3, length: .8, beads: 5, head: .06},
+            link: {spacing: 5, speed: 1.6, length: .4, beads: 4, head: .03}, link_count: 70};
+const ss = (a, b, x) => { const t = Math.min(Math.max((x - a) / Math.max(b - a, 1e-9), 0), 1); return t * t * (3 - 2 * t); };
+const litAt = t => ss(TIM.lit_in[0], TIM.lit_in[1], t) * (1 - ss(TIM.lit_out[0], TIM.lit_out[1], t));
+const spinAt = t => THREE.MathUtils.degToRad(TIM.spin * Math.sin(2 * Math.PI * t / TIM.loop));
+const hsh = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+
+// ---------------------------------------------------------------- renderer, camera
+const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x0a0b0c, 1);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, .1, 500);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .08; controls.enablePan = false;
+controls.rotateSpeed = .55; controls.minDistance = 16; controls.maxDistance = 46;
+const globe = new THREE.Group(); scene.add(globe);
+
+let R = 10, CAM_D = 28, HFOV = 2 * Math.atan(18 / 35) * 180 / Math.PI, ASPECT = 16 / 9;
+const HOME = new THREE.Vector3(0, 0, CAM_D);
+function fitFov() {     // object-fit: cover on a 16:9 render: same crop for the live camera
+  const a = innerWidth / innerHeight, th = Math.tan(THREE.MathUtils.degToRad(HFOV) / 2);
+  const tv = a >= ASPECT ? th / a : th / ASPECT;
+  return THREE.MathUtils.radToDeg(2 * Math.atan(tv));
+}
+
+// ---------------------------------------------------------------- lines: screen-space quads with real depth
+const LU = {uRes: {value: new THREE.Vector2(1, 1)}, uProg: {value: 0}, uPProg: {value: 0}, uLit: {value: 0}};
+function lineMat({color, px, alpha = 1, path = 0, hot = 0, glow = 0, dim = .1, peak = 1, blending = THREE.NormalBlending}) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: {...LU, uColor: {value: new THREE.Color(color)}, uW: {value: px}, uAlpha: {value: alpha},
+      uPath: {value: path}, uHot: {value: hot}, uGlow: {value: glow}, uDim: {value: dim}, uPeak: {value: peak}},
+    vertexShader: `attribute vec3 a; attribute vec3 b; attribute vec2 fd; attribute vec2 arc;
+      uniform vec2 uRes; uniform float uW;
+      varying float vSide; varying float vHalf; varying float vFade; varying float vArc; varying float vCover;
+      void main(){ vec2 corner = position.xy;
+        vec4 ca = projectionMatrix * modelViewMatrix * vec4(a, 1.), cb = projectionMatrix * modelViewMatrix * vec4(b, 1.);
+        vec2 sa = ca.xy / ca.w * .5 * uRes, sb = cb.xy / cb.w * .5 * uRes, d = sb - sa;
+        float len = length(d); d = len > 1e-4 ? d / len : vec2(1., 0.); vec2 n = vec2(-d.y, d.x);
+        float w = uW * uRes.y / 1080.; vCover = clamp(w, 0., 1.); float wq = max(w, 1.), h = wq * .5 + 1.;
+        vec4 c = mix(ca, cb, corner.x);
+        vec2 off = (n * corner.y * h + d * (corner.x * 2. - 1.) * h * .5) / (.5 * uRes) * c.w;
+        gl_Position = c + vec4(off, 0., 0.);
+        vSide = corner.y * h; vHalf = wq * .5; vFade = mix(fd.x, fd.y, corner.x); vArc = mix(arc.x, arc.y, corner.x);
+      }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uAlpha; uniform float uPath; uniform float uHot; uniform float uGlow;
+      uniform float uDim; uniform float uPeak; uniform float uProg; uniform float uPProg; uniform float uLit;
+      varying float vSide; varying float vHalf; varying float vFade; varying float vArc; varying float vCover;
+      void main(){
+        float s = abs(vSide), lev = 1.;
+        if (uPath > 0.) {   // ignition along the path: lit where arc <= progress
+          float pr = uPath > 1.5 ? uPProg : uProg;
+          float mask = (1. - smoothstep(pr, pr + .006, vArc)) * uLit;
+          lev = uDim + (uPeak - uDim) * mask;
+        }
+        vec3 col; float a;
+        if (uGlow > 0.) { float k = s / max(vHalf, .5); a = exp(-k * k * 3.5) * uGlow * max(lev - uDim, 0.) / max(uPeak - uDim, .01); col = uColor; }
+        else {
+          a = clamp(vHalf + .5 - s, 0., 1.) * vCover;
+          float t = 1. - clamp(s / max(vHalf, .5), 0., 1.);
+          col = uColor;
+          if (uHot > 0.) { float hot = smoothstep(.2, 1., t) * smoothstep(uDim, uPeak, lev); col = mix(uColor, vec3(1., 1., .94), hot * uHot); }
+          a *= lev;
+        }
+        a *= vFade * uAlpha;
+        gl_FragColor = vec4(col * a, a);
+      }`,
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor});
+  if (blending === THREE.AdditiveBlending) { m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; }
+  if (blending === 'max') m.blendEquation = THREE.MaxEquation;
+  return m;
+}
+const QUAD = (() => { const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, -1, 0, 1, 1, 0, 0, 1, 0], 3)); return g; })();   // xy = corner
+function segments(list, mat) {   // list: [{a, b, fa, fb, sa, sb}]
+  const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', QUAD.getAttribute('position'));
+  const A = new Float32Array(list.length * 3), B = new Float32Array(list.length * 3), F = new Float32Array(list.length * 2), S = new Float32Array(list.length * 2);
+  list.forEach((s, i) => { A.set(s.a, i * 3); B.set(s.b, i * 3); F.set([s.fa, s.fb], i * 2); S.set([s.sa ?? -1, s.sb ?? -1], i * 2); });
+  g.setAttribute('a', new THREE.InstancedBufferAttribute(A, 3)); g.setAttribute('b', new THREE.InstancedBufferAttribute(B, 3));
+  g.setAttribute('fd', new THREE.InstancedBufferAttribute(F, 2)); g.setAttribute('arc', new THREE.InstancedBufferAttribute(S, 2));
+  g.instanceCount = list.length;
+  const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; globe.add(mesh); return mesh;
+}
+
+// ---------------------------------------------------------------- points: square nodes, soft comets, dust
+const PU = {uScale: {value: 1}, uProg: LU.uProg, uPProg: LU.uPProg, uLit: LU.uLit};
+function pointMat({round = 0, additive = false}) {
+  return new THREE.ShaderMaterial({
+    uniforms: {...PU, uRound: {value: round}},
+    vertexShader: `attribute float size; attribute vec3 color; attribute vec3 lit; uniform float uScale;
+      uniform float uProg; uniform float uPProg; uniform float uLit;
+      varying vec3 vC; varying float vA; varying float vS;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mv;
+        float lev = 1.;
+        if (lit.x > 0.) { float pr = lit.x > 1.5 ? uPProg : uProg; float m = (1. - step(pr + .001, lit.y)) * uLit; lev = mix(.18, lit.z, m); }
+        vC = color * lev; vA = lev; float s = size * uScale * (1. + .35 * step(.5, lit.x) * (lev - .18));
+        gl_PointSize = max(s, 1.); vS = gl_PointSize; }`,
+    fragmentShader: `uniform float uRound; varying vec3 vC; varying float vA; varying float vS;
+      void main(){ vec2 p = gl_PointCoord * 2. - 1.; float a = 1.;
+        if (uRound > 0.) { float r = length(p); if (r > 1.) discard; a = smoothstep(1., .1, r); }
+        gl_FragColor = vec4(vC * a, a * min(vA, 1.)); }`,
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor, blendDst: additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor});
+}
+function points(list, mat) {   // list: [{p, s, c:[r,g,b], lit:[path, arc, peak]}]
+  const g = new THREE.BufferGeometry(), n = list.length;
+  const P = new Float32Array(n * 3), S = new Float32Array(n), C = new Float32Array(n * 3), L = new Float32Array(n * 3);
+  list.forEach((q, i) => { P.set(q.p, i * 3); S[i] = q.s; C.set(q.c, i * 3); L.set(q.lit || [0, 0, 1], i * 3); });
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('size', new THREE.BufferAttribute(S, 1));
+  g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setAttribute('lit', new THREE.BufferAttribute(L, 3));
+  const o = new THREE.Points(g, mat); o.frustumCulled = false; globe.add(o); return o;
+}
+
+// ---------------------------------------------------------------- build the globe from the Houdini network
+let W = null;
+const fadeOf = p => .25 + .75 * ss(-R, R * .6, p[2]);
+function poly(pts) { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2])); return {pts, cum, L: cum[cum.length - 1]}; }
+function at(pl, d) { d = Math.max(0, Math.min(pl.L, d)); const {pts, cum} = pl;
+  for (let i = 0; i < cum.length - 1; i++) if (cum[i + 1] >= d) { const t = (d - cum[i]) / Math.max(cum[i + 1] - cum[i], 1e-9), a = pts[i], b = pts[i + 1];
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  return pts[pts.length - 1]; }
+
+function build(net) {
+  R = net.params.radius; CAM_D = net.params.cam; HOME.set(0, 0, CAM_D);
+  const N = net.nodes, pos = N.map(n => [n[0], n[1], n[2]]);
+  const route = poly(net.route.map(i => pos[i])), probe = poly(net.probe.map(i => pos[i]));
+  const edges = net.edges;
+  // context links: the reference's dark filigree, fainter on the far side
+  segments(edges.map(([i, j]) => ({a: pos[i], b: pos[j], fa: fadeOf(pos[i]), fb: fadeOf(pos[j])})),
+    lineMat({color: 0x8d9180, px: 1.1, alpha: .42}));
+  // paths: dim trace, bloom underneath, lit core on top
+  const pathSegs = (pl, which) => pl.pts.slice(1).map((b, k) => ({a: pl.pts[k], b, fa: fadeOf(pl.pts[k]), fb: fadeOf(b),
+    sa: pl.cum[k] / pl.L, sb: pl.cum[k + 1] / pl.L}));
+  const rs = pathSegs(route), ps = pathSegs(probe);
+  segments(ps, lineMat({color: 0xb9c97a, px: 14, path: 2, glow: .16, dim: .1, peak: TIM.probe_peak, blending: THREE.AdditiveBlending}));
+  segments(rs, lineMat({color: 0xc4dc52, px: 18, path: 1, glow: .34, dim: .1, peak: 1, blending: THREE.AdditiveBlending}));
+  segments(ps, lineMat({color: 0xb9c97a, px: 1.6, path: 2, dim: .3, peak: TIM.probe_peak * 1.9, blending: 'max'}));
+  segments(rs, lineMat({color: 0xd3e47e, px: 2.6, path: 1, hot: 1, dim: .3, peak: 1.25, blending: 'max'}));
+  // nodes: grey hosts sized by importance; path hosts lime squares that light with the path
+  const rIx = new Map(net.route.map((n, k) => [n, k])), pIx = new Map(net.probe.map((n, k) => [n, k]));
+  const nodeList = N.map((n, i) => {
+    const f = fadeOf(pos[i]);
+    if (rIx.has(i)) return {p: pos[i], s: 8, c: [.86, .92, .62], lit: [1, route.cum[rIx.get(i)] / route.L, 1.15]};
+    if (pIx.has(i)) return {p: pos[i], s: 6, c: [.78, .84, .52], lit: [2, probe.cum[pIx.get(i)] / probe.L, .62]};
+    return {p: pos[i], s: 1.6 + 2.6 * n[3], c: [.52 * f, .54 * f, .48 * f]};
+  });
+  points(nodeList.filter(q => !q.lit), pointMat({}));
+  const pathNodes = points(nodeList.filter(q => q.lit), pointMat({}));
+  points(net.dust.map(d => ({p: d.slice(0, 3), s: 1 + d[3] * 1.4, c: [.32 * fadeOf(d), .33 * fadeOf(d), .3 * fadeOf(d)]})), pointMat({round: 1}));
+  // comets
+  const cm = pointMat({round: 1, additive: true});
+  const lanes = [];
+  const lane = (pl, P, kind, hue, phase = () => 0, gate = 1) => {
+    const n = Math.max(1, Math.ceil((pl.L + P.length) / P.spacing));
+    for (let i = 0; i < n; i++) for (let b = 0; b < P.beads; b++) lanes.push({pl, P, n, i, b, kind, hue, ph: phase(i), gate});
+  };
+  lane(route, SIGS.route, 'route', [1, 1, .9]);
+  lane(probe, SIGS.probe, 'probe', [.9, .95, .72]);
+  const picked = edges.map((e, j) => j).sort((x, y) => hsh(x, 7) - hsh(y, 7)).slice(0, SIGS.link_count);
+  for (const j of picked) {
+    const [a, b] = edges[j], pl = poly(hsh(j, 3) < .5 ? [pos[a], pos[b]] : [pos[b], pos[a]]);
+    const P = {...SIGS.link, speed: SIGS.link.speed * (.45 + 1.1 * hsh(j, 0)), spacing: SIGS.link.spacing * (.8 + .6 * hsh(j, 99))};
+    lane(pl, P, 'link', [.75, .78, .7], i => hsh(j, i + 1) * P.spacing, fadeOf(pos[a]));
+  }
+  const comets = points(lanes.map(() => ({p: [0, -999, 0], s: 0, c: [0, 0, 0]})), cm);
+  // labels
+  const host = document.getElementById('labels');
+  const labels = net.labels.map(l => {
+    const el = document.createElement('div'); el.className = 'lab ' + (l.path === 'ctx' ? 'ctx ip' : l.kind);
+    el.innerHTML = '<i></i><span></span>'; el.lastChild.textContent = l.text; host.appendChild(el);
+    const pl = l.path === 'route' ? route : l.path === 'probe' ? probe : null;
+    return {el, p: new THREE.Vector3(...pos[l.node]), path: l.path, arc: pl ? pl.cum[l.at] / pl.L : 0};
+  });
+  W = {route, probe, comets, lanes, labels, pathNodes};
+}
+
+const tmp = new THREE.Vector3();
+function updateComets(t, prog, pprog, lit) {
+  const g = W.comets.geometry, P = g.getAttribute('position'), S = g.getAttribute('size'), C = g.getAttribute('color');
+  W.lanes.forEach((ln, idx) => {
+    const {pl, P: Q, n, i, b} = ln, k = 1 - b / Q.beads;
+    const d = ((t * Q.speed + i * Q.spacing + ln.ph) % (n * Q.spacing)) - b * Q.length / Q.beads;
+    let g8 = 0;
+    if (d >= 0 && d <= pl.L) g8 = ln.kind === 'route' ? (d <= prog * pl.L ? lit : 0) : ln.kind === 'probe' ? (d <= pprog * pl.L ? lit : 0) : ln.gate;
+    const p = at(pl, d); P.setXYZ(idx, p[0], p[1], p[2]);
+    const px = Q.head * 68 * 1.6 * (.45 + .55 * k);   // bead diameter: ~68 px per unit at 1080 from home, plus its glow
+    S.setX(idx, g8 * Math.max(px, 1.5));
+    const br = (ln.kind === 'route' ? 1.6 : ln.kind === 'probe' ? .7 : .22) * k * k * g8;
+    C.setXYZ(idx, ln.hue[0] * br, ln.hue[1] * br, ln.hue[2] * br);
+  });
+  P.needsUpdate = S.needsUpdate = C.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- plate (Arnold render)
+const video = document.getElementById('plate'), src = document.getElementById('src');
+let PLATE = null, plateReady = false;
+let vMedia = 0, vWall = 0;
+function videoTime() {
+  const now = performance.now() / 1000;
+  if (video.currentTime !== vMedia) { vMedia = video.currentTime; vWall = now; }
+  return (vMedia + (video.paused ? 0 : Math.min(now - vWall, .1))) % TIM.loop;
+}
+async function getJSON(f) { const r = await fetch(DATA + f, {cache: 'no-cache'}); if (!r.ok) throw new Error(f + ' ' + r.status); return r.json(); }
+
+// ---------------------------------------------------------------- camera modes: home (render) / user (orbit) / return
+let camMode = 'home', idle = 0, ret = null;
+const HOLD_T = 3.5, RET_T = 1.8;
+let dragging = false;
+controls.addEventListener('start', () => { camMode = 'user'; ret = null; idle = 0; dragging = true; });
+controls.addEventListener('end', () => { idle = 0; dragging = false; });
+renderer.domElement.addEventListener('wheel', () => { if (camMode !== 'user') { camMode = 'user'; ret = null; } idle = 0; }, {passive: true});
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.fov = fitFov(); camera.updateProjectionMatrix();
+  LU.uRes.value.set(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+  PU.uScale.value = renderer.getPixelRatio() * innerHeight / 1080;
+}
+addEventListener('resize', resize);
+
+// ---------------------------------------------------------------- frame
+const clock = new THREE.Clock();
+let wallT = 0, plateK = 0;
+const labelsEl = document.getElementById('labels');
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), .05);
+  if (!W) return;
+  wallT += reduce ? 0 : dt;
+  const usePlate = PLATE && plateReady && !FORCE_LIVE;
+  let t = SEEK != null ? SEEK % TIM.loop : usePlate ? videoTime() : wallT % TIM.loop;
+  if (reduce && SEEK == null) t = 9;
+  const lit = litAt(t), prog = ss(TIM.route[0], TIM.route[1], t), pprog = ss(TIM.probe[0], TIM.probe[1], t);
+  LU.uLit.value = lit; LU.uProg.value = prog; LU.uPProg.value = pprog;
+  globe.rotation.y = spinAt(t);
+  // camera
+  if (camMode === 'user') { if (!dragging) idle += dt; if (idle > HOLD_T) { camMode = 'return'; ret = {p: camera.position.clone(), k: 0}; } }
+  if (camMode === 'return') {
+    ret.k = Math.min(ret.k + dt / RET_T, 1); const e = ret.k * ret.k * (3 - 2 * ret.k);
+    const a = ret.p.clone().normalize(), b = HOME.clone().normalize(), q = new THREE.Quaternion().setFromUnitVectors(a, b);
+    const qe = new THREE.Quaternion().slerp(q, e);
+    camera.position.copy(a.applyQuaternion(qe).multiplyScalar(THREE.MathUtils.lerp(ret.p.length(), CAM_D, e)));
+    controls.target.set(0, 0, 0);
+    if (ret.k >= 1) { camMode = 'home'; camera.position.copy(HOME); }
+  }
+  if (camMode === 'home') { camera.position.copy(HOME); controls.target.set(0, 0, 0); }
+  controls.update();
+  if (camMode === 'home') camera.lookAt(0, 0, 0);
+  // plate crossfade: the render shows only at home
+  const want = usePlate && camMode === 'home' ? 1 : 0;
+  plateK += (want - plateK) * Math.min(dt * (want ? 2.2 : 9), 1);
+  if (SEEK != null && usePlate) plateK = 1;
+  video.style.opacity = OVERLAY ? 1 : plateK.toFixed(3);
+  renderer.domElement.style.opacity = OVERLAY ? .5 : (1 - plateK).toFixed(3);
+  src.classList.toggle('arnold', plateK > .5);
+  src.lastElementChild.textContent = plateK > .5 ? 'ARNOLD PLATE v' + String(PLATE.v).padStart(3, '0') : 'LIVE · WEBGL';
+  updateComets(t, prog, pprog, lit);
+  renderer.render(scene, camera);
+  // labels: projected through the same camera and the same sway, so they sit on the rendered hosts
+  globe.updateMatrixWorld();
+  for (const L of W.labels) {
+    tmp.copy(L.p).applyMatrix4(globe.matrixWorld);
+    const facing = 1 - ss(-.15, .2, tmp.clone().sub(camera.position).normalize().dot(tmp.clone().normalize()));   // front of the globe only
+    tmp.project(camera);
+    const x = (tmp.x * .5 + .5) * innerWidth, y = (-tmp.y * .5 + .5) * innerHeight;
+    let o = facing;
+    if (L.path === 'route') o *= .35 + .65 * (prog >= L.arc - .001 ? lit : 0);
+    else if (L.path === 'probe') o *= .3 + .5 * (pprog >= L.arc - .001 ? lit : 0);
+    L.el.style.transform = `translate(${x.toFixed(1)}px, ${(y - 5).toFixed(1)}px)`;
+    L.el.style.opacity = o.toFixed(3);
+  }
+}
+
+// ---------------------------------------------------------------- load
+(async () => {
+  try {
+    const man = await getJSON('manifest.json');
+    const plates = (man.plates || []).filter(p => p.layout === 'sphere');
+    let pj = null;
+    if (plates.length) { try { pj = await getJSON(plates[plates.length - 1].file); } catch (e) { console.warn(e); } }
+    let netV = pj ? pj.network : null;
+    if (netV == null) { const ns = (man.networks || []).filter(n => n.layout === 'sphere'); netV = ns.length ? ns[ns.length - 1].v : null; }
+    if (netV == null) throw new Error('no sphere network in manifest');
+    const net = await getJSON('pf_network_v' + String(netV).padStart(3, '0') + '.json');
+    if (pj) {
+      Object.assign(TIM, pj.timing); if (pj.signals) Object.assign(SIGS, pj.signals);
+      HFOV = pj.hfov; ASPECT = pj.aspect || ASPECT;
+      PLATE = pj;
+      video.src = DATA + pj.video;
+      video.addEventListener('canplay', () => { plateReady = true; }, {once: true});
+      video.addEventListener('error', () => { PLATE = null; }, {once: true});
+      if (SEEK != null) { video.pause(); video.addEventListener('loadeddata', () => { video.currentTime = SEEK % TIM.loop; }, {once: true}); }
+      else video.play().catch(() => {});
+    }
+    build(net);
+    camera.position.copy(HOME); resize();
+    document.getElementById('load').style.opacity = 0;
+  } catch (e) { document.getElementById('load').textContent = 'Could not load the globe: ' + e.message; console.error(e); }
+})();
+resize();
+frame();
+</script>
+</body>
+</html>

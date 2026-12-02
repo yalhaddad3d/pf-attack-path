@@ -80,6 +80,23 @@
         "links": 0.45,
         "dust": 900
       }
+    },
+    {
+      "v": 5,
+      "file": "pf_network_v005.json",
+      "source": "pf_generator_sphere.py (same code as Houdini /obj/pf_web_sphere)",
+      "layout": "sphere",
+      "date": "2026-12-02",
+      "params": {
+        "seed": 2026,
+        "radius": 10.0,
+        "shell": 520,
+        "inner": 70,
+        "neighbours": 3,
+        "chords": 90,
+        "dust": 260,
+        "cam": 28.0
+      }
     }
   ],
   "cameras": [
