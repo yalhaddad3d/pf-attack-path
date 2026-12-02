@@ -56,6 +56,12 @@ geo.addAttrib(hou.attribType.Prim, "band", 0)
 geo.addAttrib(hou.attribType.Point, "pkind", "")
 geo.addAttrib(hou.attribType.Point, "Cd", (1.0, 1.0, 1.0))
 geo.addAttrib(hou.attribType.Point, "pscale", 0.1)
+geo.addAttrib(hou.attribType.Point, "lvl", 0)
+# ink levels: Arnold never sees the Alembic Cd, so each survey line goes into one of 8 objects by its ink
+INK_EDGES = (0.08, 0.11, 0.14, 0.17, 0.21, 0.26, 0.33)
+def level_of(inks):
+    m = sorted(inks)[len(inks) // 2]
+    return sum(1 for e in INK_EDGES if m >= e)
 C = data["camera"]["pos"]
 O = data["route"][0]
 reach = 1e-6
@@ -66,7 +72,7 @@ BANDS = (34.0, 40.0, 46.0, 1e9)
 def band_of(pts):
     d = sum(math.dist(p, C) for p in pts) / len(pts)
     return next(i for i, b in enumerate(BANDS) if d < b)
-def polyline(pts, k, inks):
+def polyline(pts, k, inks, lvl=0):
     try:
         poly = geo.createPolygon(is_closed=False)
     except TypeError:
@@ -76,6 +82,7 @@ def polyline(pts, k, inks):
         pt = geo.createPoint()
         pt.setPosition((p[0], p[1], p[2]))
         pt.setAttribValue("Cd", (ink, math.hypot(p[0] - O[0], p[2] - O[2]) / reach, 0.0))
+        pt.setAttribValue("lvl", lvl)
         poly.addVertex(pt)
     poly.setAttribValue("kind", k)
     poly.setAttribValue("band", band_of(pts))
@@ -87,7 +94,8 @@ def point(p, k, ink, size):
     pt.setAttribValue("pscale", size)
 for fl in data["lines"]:
     pts = [fl[k:k + 3] for k in range(0, len(fl), 4)]
-    polyline(pts, "grid", [fl[k + 3] for k in range(0, len(fl), 4)])
+    inks = [fl[k + 3] for k in range(0, len(fl), 4)]
+    polyline(pts, "grid", inks, level_of(inks))
 for n in data["net"]:
     polyline(n["pts"], "net" if n["kind"] == "path" else "link", [0.34 if n["kind"] == "path" else 0.07] * len(n["pts"]))
 polyline(data["route"], "route", [1.0] * len(data["route"]))
@@ -199,13 +207,18 @@ BAND_D = (31.0, 37.0, 43.0, 50.0)
 WIDTH = dict(grid=1.5, net=2.3, link=0.9, route=2.4)       # in reference px (web: 1.0 / 1.6 / 0.9 / 1.9); thicker for the plate
 parts = []
 for k, w in WIDTH.items():
-    for b, d in enumerate(BAND_D):
-        keep = wrangle("keep_%s_%d" % (k, b), 'if (s@kind != "%s" || i@band != %d) removeprim(0, @primnum, 1);' % (k, b), 1, gen)
-        pw = geo.createNode("polywire", "wire_%s_%d" % (k, b))
-        pw.setInput(0, keep)
-        setp(pw, ["radius", "wireradius", "rad"], 0.5 * w * (PLATE_H / 791.0) * PX * d)
-        setp(pw, ["div", "divs"], 4)
-        parts.append(wrangle("path_%s_%d" % (k, b), 's@path = "/pf_route/%s";' % k, 1, pw))
+    for lv in (range(8) if k == "grid" else (None,)):         # survey lines: one object per ink level (grid_l0..7)
+        name = k if lv is None else "grid_l%d" % lv
+        for b, d in enumerate(BAND_D):
+            test = 's@kind != "%s" || i@band != %d' % (k, b)
+            if lv is not None:
+                test += ' || point(0, "lvl", primpoint(0, @primnum, 0)) != %d' % lv
+            keep = wrangle("keep_%s_%d" % (name, b), "if (%s) removeprim(0, @primnum, 1);" % test, 1, gen)
+            pw = geo.createNode("polywire", "wire_%s_%d" % (name, b))
+            pw.setInput(0, keep)
+            setp(pw, ["radius", "wireradius", "rad"], 0.5 * w * (PLATE_H / 791.0) * PX * d)
+            setp(pw, ["div", "divs"], 4)
+            parts.append(wrangle("path_%s_%d" % (name, b), 's@path = "/pf_route/%s";' % name, 1, pw))
 for k in ("host", "netnode", "rnode"):
     pts = wrangle("keep_" + k, 'if (s@pkind != "%s") removepoint(0, @ptnum);' % k, 2, gen)
     noprim = wrangle("noprims_" + k, "removeprim(0, @primnum, 0);", 1, pts)

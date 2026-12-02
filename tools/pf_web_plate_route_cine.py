@@ -21,6 +21,8 @@
 #               breathes (+0.4 % at most) during the rack. Zero at home (8 s); the website mirrors the breathing
 #   moves       yaw / tilt / dolly sines + handheld noise on rotation, all zero at home; 180 degree shutter (0.5)
 # LIGHT + ATMOSPHERE (they light the real objects: node cubes, signals, dust, the lens)
+#   ink         survey lines arrive from Houdini as 8 objects by ink level, one flat colour each (Arnold ignores the
+#               Alembic Cd, so per-vertex ink never rendered). The scan sweep is web-only for the same reason.
 #   window      a spot high to the left with a window-and-blinds gobo (aiGobo) and barn doors (aiBarndoor): the motivated
 #               source, its broken light falls across the land's nodes and through the haze
 #   key         a softbox (textured quad light) up right: its grid shows in the cube reflections
@@ -70,10 +72,11 @@ DIRT = 0.35                         # lens dirt roughness at full smudge
 
 # ---- look (sRGB 0-255) ----
 PAPER = (242, 243, 238)
-INK = (12, 12, 13)                  # the web uses 40,40,38; darker here so the lines can go past the reference
-LINE_GAIN = 7.5                    # 0.8 on the web. Arnold's ~1 px tubes, the 180 degree shutter (the camera is
-                                   # mid-drift at home: ~1.5 px of blur) and the lens eat ink; at 3.5 the lines measured
-                                   # 69% of the reference; 6.0 aimed past it, 7.5 + thicker tubes (Houdini) go further
+INK = (30, 30, 30)
+LINE_GAIN = 1.3                    # 0.8 on the web. Earlier renders never got the ink at all (see GRID_LEVELS); this
+                                   # aims a little past the reference with the thicker Houdini tubes
+# survey lines come from Houdini as 8 objects by ink (grid_l0..grid_l7): the median ink of each level, from the trace
+GRID_LEVELS = (0.065, 0.095, 0.125, 0.155, 0.19, 0.235, 0.29, 0.38)
 NET = (110, 111, 108)
 PATH_LIT, PATH_DIM = (78, 78, 77), (200, 201, 197)
 HAZE = 0.0008                       # was 0.0025: it greyed the whole frame
@@ -323,15 +326,19 @@ for m in cmds.listRelatives(SRC, allDescendents=True, type="mesh", fullPath=True
         continue
     names = m.split("|")
     kind = next((k for k in KINDS if any(n == k or n == k + "Shape" for n in names[-2:])), None)
+    lv = next((re.match(r"^grid_l(\d)(Shape)?$", n) for n in names[-2:] if re.match(r"^grid_l(\d)(Shape)?$", n)), None)
+    if lv:
+        kind = "grid_l" + lv.group(1)
     if not kind:
         continue
     tr = cmds.duplicate(cmds.listRelatives(m, parent=True, fullPath=True)[0], name="PLATE_" + kind)[0]
     tr = cmds.parent(tr, plate)[0]
     KIND.setdefault(kind, []).append(cmds.listRelatives(tr, shapes=True, fullPath=True, type="mesh")[0])
 print("cine: " + ", ".join("%s x%d" % (k, len(v)) for k, v in sorted(KIND.items())))
-for k in ("grid", "route"):
-    if k not in KIND:
-        raise RuntimeError("No %s mesh found under %s." % (k, SRC))
+if not any(k.startswith("grid_l") for k in KIND):
+    raise RuntimeError("No grid_l* meshes under %s: re-run the Houdini script (ink levels) and Export to Web." % SRC)
+if "route" not in KIND:
+    raise RuntimeError("No route mesh found under %s." % SRC)
 
 
 def write_arc(shape, fn):
@@ -352,8 +359,7 @@ def write_arc(shape, fn):
 FLAT_KINDS = ("grid", "net", "link", "route")
 for k, shapes in KIND.items():
     for s in shapes:
-        try_set(s + ".aiExportColors", 1)
-        if k in FLAT_KINDS:              # traced lines: no shadows, not in reflections of the cubes' glossy faces
+        if k.split("_l")[0] in FLAT_KINDS:              # traced lines: no shadows, not in reflections of the cubes' glossy faces
             for a_ in ("castsShadows", "receiveShadows", "aiVisibleInSpecularReflection", "aiVisibleInDiffuseReflection"):
                 try_set(s + "." + a_, 0)
 
@@ -458,7 +464,8 @@ def path_flat(name):
     return m
 
 
-sg_for(grid_shader(), KIND.get("grid", []))
+for i, ink in enumerate(GRID_LEVELS):           # one flat colour per ink level: no per-vertex data needed
+    sg_for(const_flat("PLATE_grid_l%d" % i, INK, min(1.0, ink * LINE_GAIN)), KIND.get("grid_l%d" % i, []))
 sg_for(const_flat("PLATE_net", (70, 71, 69), 0.9), KIND.get("net", []))
 sg_for(const_flat("PLATE_link", INK, 0.07), KIND.get("link", []))
 sg_for(const_flat("PLATE_route_trace", PATH_DIM, 1.0), KIND.get("route", []))     # the faint trace; the drawn path is built below
