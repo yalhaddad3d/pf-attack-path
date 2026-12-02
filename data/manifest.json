@@ -210,6 +210,16 @@
       "preview": true,
       "date": "2026-12-01",
       "note": "re-render of v004 (pf-float-03): subtle, varied link signals"
+    },
+    {
+      "v": 9,
+      "file": "pf_plate_v009.json",
+      "video": "pf_plate_v009.mp4",
+      "network": 5,
+      "layout": "sphere",
+      "frames": 384,
+      "preview": true,
+      "date": "2026-12-02"
     }
   ]
 }
