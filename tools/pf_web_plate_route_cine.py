@@ -244,16 +244,42 @@ LIFT = math.log(max(sum(PAPER_SCENE) / 3.0, 1e-6) / (sum(L3(PAPER)) / 3.0), 2)  
 print("cine: paper solved to %s in rendering space (view: %s); lights raised %.2f stops"
       % (tuple(round(c, 4) for c in PAPER_SCENE), cmds.colorManagementPrefs(q=True, viewTransformName=True) if _cm_on() else "off", LIFT))
 
-for base in ("PLATE_GEO", "PF_PLATE_CAM", "PLATE_LIGHTS"):
+def suffix_inside(group, tag):
+    """rename every node inside a retired group with its suffix, so no new node shares a name with an old one"""
+    for ch in sorted(cmds.listRelatives(group, allDescendents=True, fullPath=True) or [], key=len, reverse=True):
+        short = ch.split("|")[-1]
+        if not short.endswith(tag):
+            try:
+                cmds.rename(ch, short + tag)
+            except Exception:
+                pass
+
+
+BASES = ("PLATE_GEO", "PF_PLATE_CAM", "PLATE_LIGHTS")
+for g in cmds.ls(assemblies=True) or []:           # groups retired by an earlier run: make sure their insides are renamed
+    m = re.match(r"^(%s)(_prev\d+)$" % "|".join(BASES), g)
+    if m:
+        suffix_inside(g, m.group(2))
+for base in BASES:
     if cmds.objExists(base):
         n = 1
         while cmds.objExists("%s_prev%d" % (base, n)):
             n += 1
-        old = cmds.rename(base, "%s_prev%d" % (base, n))
+        tag = "_prev%d" % n
+        old = cmds.rename(base, base + tag)
+        suffix_inside(old, tag)
         try_set(old + ".visibility", 0)
-        for c in cmds.listRelatives(old, allDescendents=True, type="camera") or []:
+        for c in cmds.listRelatives(old, allDescendents=True, type="camera", fullPath=True) or []:
             cmds.setAttr(c + ".renderable", 0)
-        print("cine: earlier %s kept as %s (hidden)" % (base, old))
+        for c in cmds.listRelatives(old, allDescendents=True, fullPath=True) or []:
+            if cmds.objectType(c) in ("spotLight", "aiAreaLight", "aiSkyDomeLight", "pointLight", "directionalLight", "areaLight"):
+                try_set(c + ".visibility", 0)
+                try_set(c + ".aiExposure", -30)            # hidden lights still render in Arnold: switch them off
+                try_set(c + ".intensity", 0)
+        print("cine: earlier %s kept as %s (hidden, lights off)" % (base, old))
+leftover = [n for n in ("PLATE_window", "PLATE_key", "PLATE_sky", "PLATE_DUST", "PLATE_DOTS") if len(cmds.ls(n) or []) > 0]
+if leftover:
+    print("cine: note, nodes from an earlier run still in the scene: %s (a fresh scene is cleanest)" % leftover)
 
 ROUTE = [tuple(p) for p in NET_JSON["route"]]
 CUM = [0.0]
@@ -399,27 +425,28 @@ def grid_shader():
     one = cmds.shadingNode("plusMinusAverage", asUtility=True, name="PLATE_scan_1")
     cmds.setAttr(one + ".input1D[0]", 1.0)
     cmds.connectAttr(kb + ".outputX", one + ".input1D[1]")
-    k = cmds.shadingNode("multiplyDivide", asUtility=True, name="PLATE_grid_k")
+    k = cmds.shadingNode("multiplyDivide", asUtility=True, name="PLATE_grid_gain")
     cmds.connectAttr(cd + ".outColorR", k + ".input1X")
     cmds.setAttr(k + ".input2X", LINE_GAIN)
-    cmds.connectAttr(one + ".output1D", k + ".input1Y")
-    cmds.connectAttr(k + ".outputX", k + ".input2Y")
+    k2 = cmds.shadingNode("multiplyDivide", asUtility=True, name="PLATE_grid_scanned")
+    cmds.connectAttr(k + ".outputX", k2 + ".input1X")
+    cmds.connectAttr(one + ".output1D", k2 + ".input2X")
     cl = cmds.shadingNode("clamp", asUtility=True, name="PLATE_grid_clamp")
     cmds.setAttr(cl + ".maxR", 1)
-    cmds.connectAttr(k + ".outputY", cl + ".inputR")
+    cmds.connectAttr(k2 + ".outputX", cl + ".inputR")
     return mix_paper("PLATE_grid", INK, cl + ".outputR")
 
 
 def path_mask(name):
     """1 where the path is drawn (arc <= progress) times lit"""
     arc = ud(name + "_arc", "arc", 2.0)
-    edge = cmds.shadingNode("addDoubleLinear", asUtility=True, name=name + "_edge")
-    cmds.connectAttr(ctrl + ".progress", edge + ".input1")
-    cmds.setAttr(edge + ".input2", 0.004)
+    edge = cmds.shadingNode("plusMinusAverage", asUtility=True, name=name + "_edge")
+    cmds.connectAttr(ctrl + ".progress", edge + ".input1D[0]")
+    cmds.setAttr(edge + ".input1D[1]", 0.004)
     rng = cmds.shadingNode("setRange", asUtility=True, name=name + "_mask")
     cmds.connectAttr(arc + ".outColorR", rng + ".valueX")
     cmds.connectAttr(ctrl + ".progress", rng + ".oldMinX")
-    cmds.connectAttr(edge + ".output", rng + ".oldMaxX")
+    cmds.connectAttr(edge + ".output1D", rng + ".oldMaxX")
     cmds.setAttr(rng + ".minX", 1)
     cmds.setAttr(rng + ".maxX", 0)
     md = cmds.shadingNode("multiplyDivide", asUtility=True, name=name + "_lit")
@@ -672,17 +699,22 @@ land_c = tuple(sum(p[i] for p in ROUTE) / len(ROUTE) for i in range(3))
 
 
 def aim_at(node, target):
-    loc = cmds.spaceLocator(name=node + "_aim")[0]
+    loc = cmds.spaceLocator(name=node.split("|")[-1] + "_aim")[0]
     cmds.xform(loc, worldSpace=True, translation=target)
-    cmds.parent(loc, lights)
+    loc = cmds.parent(loc, lights)[0]
     cmds.delete(cmds.aimConstraint(loc, node, aimVector=(0, 0, -1), upVector=(0, 1, 0), worldUpType="scene"))
 
 
 # the window: a spot high to the left, its light cut by a window-and-blinds gobo and barn doors
-win = cmds.shadingNode("spotLight", asLight=True, name="PLATE_window")
-win_t = cmds.listRelatives(win, parent=True)[0] if cmds.nodeType(win) == "spotLight" else win
-win_s = cmds.listRelatives(win_t, shapes=True)[0]
-cmds.parent(win_t, lights)
+def light_node(kind, name):
+    n = cmds.shadingNode(kind, asLight=True, name=name)
+    t = cmds.listRelatives(n, parent=True, fullPath=True)[0] if cmds.objectType(n) == kind else n
+    t = cmds.parent(t, lights)[0]
+    t = cmds.ls(t, long=True)[0]
+    return t, cmds.listRelatives(t, shapes=True, fullPath=True)[0]
+
+
+win_t, win_s = light_node("spotLight", "PLATE_window")
 cmds.xform(win_t, worldSpace=True, translation=(land_c[0] - 30, land_c[1] + 34, land_c[2] - 8))
 aim_at(win_t, land_c)
 for a_, v in (("intensity", 1.0), ("coneAngle", 38), ("penumbraAngle", 4), ("aiExposure", 11.5 + LIFT), ("aiRadius", 0.25),
@@ -705,10 +737,7 @@ for i, flt in enumerate((gobo, door)):
         print("cine: light filter %s not connected (%s)" % (flt, e))
 
 # the key: a softbox up right, textured so its grid shows in the cubes
-key = cmds.shadingNode("aiAreaLight", asLight=True, name="PLATE_key")
-key_t = cmds.listRelatives(key, parent=True)[0] if cmds.objectType(key) == "aiAreaLight" else key
-key_s = cmds.listRelatives(key_t, shapes=True)[0]
-cmds.parent(key_t, lights)
+key_t, key_s = light_node("aiAreaLight", "PLATE_key")
 cmds.xform(key_t, worldSpace=True, translation=(land_c[0] + 18, land_c[1] + 22, land_c[2] + 14), scale=(4, 4, 4))
 aim_at(key_t, land_c)
 for a_, v in (("intensity", 1.0), ("exposure", 6.5 + LIFT), ("aiExposure", 6.5 + LIFT), ("aiSamples", 2), ("aiVolume", 0.3), ("aiResolution", 1024)):
@@ -718,10 +747,7 @@ sbt = file_tex("PLATE_softboxTex", TEX + "/pf_softbox.png", raw=False)
 connect_any(sbt + ".outColor", key_s, ["color"])
 
 # sky: dim paper-tone ambient so the negative fill has something to block
-sky = cmds.shadingNode("aiSkyDomeLight", asLight=True, name="PLATE_sky")
-sky_t = cmds.listRelatives(sky, parent=True)[0] if cmds.objectType(sky) == "aiSkyDomeLight" else sky
-sky_s = cmds.listRelatives(sky_t, shapes=True)[0]
-cmds.parent(sky_t, lights)
+sky_t, sky_s = light_node("aiSkyDomeLight", "PLATE_sky")
 for a_, v in (("intensity", 0.35 * 2 ** LIFT), ("camera", 0), ("aiVolume", 0.0)):
     try_set(sky_s + "." + a_, v)
 cmds.setAttr(sky_s + ".color", *L3(PAPER), type="double3")
