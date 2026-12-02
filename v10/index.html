@@ -22,7 +22,12 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
 body{font-family:Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 #plate{position:fixed;inset:0 0 0 auto;width:100%;height:100%;object-fit:cover;object-position:right center;z-index:0;opacity:0;transition:opacity .9s}
-canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;z-index:1}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;z-index:1;cursor:grab;touch-action:pan-y}
+canvas:active{cursor:grabbing}
+/* the lens' vignette sits over BOTH the Arnold plate and the live scene, so switching between them never pops */
+#vig{position:fixed;inset:0;z-index:1;pointer-events:none;mix-blend-mode:multiply;opacity:0;transition:opacity .9s;
+  background:radial-gradient(ellipse farthest-corner at 50% 50%,#fff 0%,#fff 30%,#fefefe 50%,#fcfcfc 65%,#fafafa 80%,#f7f7f7 100%)}
+html.has-plate #vig{opacity:1}
 .hair{position:fixed;z-index:2;left:0;top:0;background:var(--hair);pointer-events:none;will-change:transform}
 #hx{right:0;height:1px}#hy{width:1px;height:calc(var(--u)*700)}
 #labels{position:fixed;inset:0;pointer-events:none;z-index:3}
@@ -72,6 +77,7 @@ html.still .src{display:none}
 <body>
 <video id="plate" muted loop playsinline preload="auto" aria-hidden="true"></video>
 <div id="load">Loading the land…</div>
+<div id="vig" aria-hidden="true"></div>
 <div class="hair" id="hx"></div><div class="hair" id="hy"></div>
 <div id="labels" aria-hidden="true"><div id="pulse"></div></div>
 <header>
@@ -103,7 +109,8 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // HOME_T: the instant everything sits exactly on the reference (camera home, path drawn, no scan, no pulse)
 let TIM = {loop: 16, home: 8, route: [1.0, 6.2], lit_in: [0.0, 0.6], lit_out: [14.6, 15.8], scan: [0.6, 6.6], pulse: [6.2, 7.6], breath: [1.0, 7.0, .004]};
 let LENSK = QS.has('lensk') ? +QS.get('lensk') : 0;   // the render lens' radial distortion (plate json lens.k), labels follow it
-let CAMP = {orbit: 3.2, tilt: 1.1, dolly: 0.025, shake: 0.05};
+let CAMP = {orbit: 1.5, tilt: 0.5, dolly: 0.01, shake: 0.05};   // very slight: the land's cut edge stays > 70 px off frame
+const DRAG = {yaw: 1.8, pitch: 0.6};   // degrees the viewer may nudge the camera from home (measured safe, same margin)
 let SIGS = {route: {spacing: 5, speed: 3.2, length: 1.2, beads: 7, head: 6.5}, net: {spacing: 7, speed: 1.4, length: .8, beads: 4, head: 3.2}};
 const INK = [40, 40, 38], PAPER = [242, 243, 238];
 const ss = (a, b, x) => { const t = Math.min(Math.max((x - a) / Math.max(b - a, 1e-9), 0), 1); return t * t * (3 - 2 * t); };
@@ -133,9 +140,8 @@ const scene = new THREE.Scene();
 let REF = [1134, 791], VFOV = 26, PA = 16 / 9;   // PA: the plate's aspect (the render camera's sensor)
 const camera = new THREE.PerspectiveCamera(VFOV, REF[0] / REF[1], .1, 2000);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.dampingFactor = .08; controls.enablePan = false; controls.enableZoom = true;
-controls.rotateSpeed = .45; controls.minDistance = 20; controls.maxDistance = 70; controls.maxPolarAngle = Math.PI * .46;
-controls.enabled = false;   // the camera is locked: it drifts on its own, the viewer can't move it
+controls.enableDamping = true; controls.dampingFactor = .06; controls.enablePan = false; controls.enableZoom = false;
+controls.rotateSpeed = .12;   // a nudge, not an orbit tool; the angle limits are set from the home camera in build()
 const world = new THREE.Group(); scene.add(world);
 // framing: height always fits, the land stays anchored to the right edge (as in the reference); wider than the 16:9
 // plate, the extra width is paper on the left and the plate fades into it
@@ -241,7 +247,11 @@ function build(net) {
   const segs = [];
   for (const fl of net.lines) for (let k = 4; k < fl.length; k += 4)
     segs.push({a: [fl[k - 4], fl[k - 3], fl[k - 2]], b: [fl[k], fl[k + 1], fl[k + 2]], ka: fl[k - 1], kb: fl[k + 3]});
-  segments(segs, lineMat({color: col3(INK), px: 1.0, gain: .8, scan: 1}), 0);
+  const gridMat = lineMat({color: col3(INK), px: 1.0, gain: .8, scan: 1});
+  segments(segs, gridMat, 0);
+  if (PLATE && PLATE.live) {   // a plate is playing: the live lines take its weight, so the switch is invisible
+    gridMat.uniforms.uW.value = PLATE.live.line_px; gridMat.uniforms.uGain.value = PLATE.live.gain;
+  }
   // grey sub-paths and the faint links to the strays
   const netSegs = (kind, ink) => net.net.filter(n => n.kind === kind).flatMap(n => n.pts.slice(1).map((b, k) => ({a: n.pts[k], b, ka: ink, kb: ink})));
   segments(netSegs('path', .34), lineMat({color: col3([110, 111, 108]), px: 1.6, scan: 1}), 1);
@@ -284,6 +294,14 @@ function build(net) {
   LU.uScanO.value.set(...net.route[0]);
   const reach = Math.max(...net.lines.flatMap(fl => { const out = []; for (let k = 0; k < fl.length; k += 16) out.push(Math.hypot(fl[k] - net.route[0][0], fl[k + 2] - net.route[0][2])); return out; }));
   W = {route, lanes, sig, labels, boxes, reach, crown: new THREE.Vector3(...net.route[last])};
+  limitDrag();
+}
+function limitDrag() {   // the viewer's box around home, never smaller than the drift itself (no jump when a drag starts)
+  const v = HOME.clone().sub(TGT), az = Math.atan2(v.x, v.z), pol = Math.acos(v.y / v.length()), d2r = Math.PI / 180;
+  const yaw = Math.max(DRAG.yaw, CAMP.orbit * 1.18 + .1), pitch = Math.max(DRAG.pitch, CAMP.tilt + .1);
+  controls.minAzimuthAngle = az - yaw * d2r; controls.maxAzimuthAngle = az + yaw * d2r;
+  controls.minPolarAngle = pol - pitch * d2r; controls.maxPolarAngle = pol + pitch * d2r;
+  controls.minDistance = controls.maxDistance = v.length();
 }
 
 const HEADC = [[14, 14, 14], [150, 151, 146]], NHEADC = [[70, 71, 68], [190, 191, 186]];
@@ -422,6 +440,7 @@ function frame() {
     const net = await getJSON(rv.file);
     if (pj) {
       Object.assign(TIM, pj.timing); if (pj.signals) Object.assign(SIGS, pj.signals); if (pj.cam) Object.assign(CAMP, pj.cam);
+      document.documentElement.classList.add('has-plate');
       PLATE = pj; if (pj.lens && pj.lens.k != null && !QS.has('lensk')) LENSK = pj.lens.k;
       video.src = DATA + pj.video;
       video.addEventListener('canplay', () => { plateReady = true; }, {once: true});

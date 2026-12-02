@@ -40,7 +40,7 @@ LOOP_T, HOME_T = 16.0, 8.0
 ROUTE_RUN = (1.0, 6.2)
 LIT_IN, LIT_OUT = (0.0, 0.6), (14.6, 15.8)
 SCAN = (0.6, 6.6)
-ORBIT, TILT, DOLLY, SHAKE = 3.2, 1.1, 0.025, 0.05
+ORBIT, TILT, DOLLY, SHAKE = 1.5, 0.5, 0.01, 0.05     # very slight: the land's cut edge stays >70 px off frame
 
 # ---- look (sRGB 0-255) ----
 PAPER = (242, 243, 238)

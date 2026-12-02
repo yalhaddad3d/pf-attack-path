@@ -182,6 +182,17 @@
       "frames": 384,
       "preview": true,
       "date": "2026-12-02"
+    },
+    {
+      "v": 18,
+      "file": "pf_plate_v018.json",
+      "video": "pf_plate_v018.mp4",
+      "network": 8,
+      "layout": "route",
+      "cine": true,
+      "frames": 384,
+      "preview": true,
+      "date": "2026-12-02"
     }
   ],
   "routes": [
@@ -211,6 +222,13 @@
       "file": "pf_route_v006.json",
       "layout": "route",
       "source": "pf_generator_route.py, 16:9; the floating strays and their links left out; same as the Houdini export v006",
+      "date": "2026-12-02"
+    },
+    {
+      "v": 9,
+      "file": "pf_route_v009.json",
+      "layout": "route",
+      "source": "pf_generator_route.py: 300 px overscan past the right/bottom border; same as the Houdini export v009",
       "date": "2026-12-02"
     }
   ]

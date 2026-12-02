@@ -19,6 +19,7 @@ DEFAULTS = dict(
     lift_path=0.35,     # the attack path floats this far above the land
     lift_net=0.12,      # grey sub-paths and hosts
     lift_stray=0.6,     # hosts floating off the edge
+    overscan=300.0,     # px: survey lines that touch the reference's right/bottom border carry on this far past it
 )
 
 # render camera (home pose): a real lens on a real sensor. 35 mm on full frame, 16:9 extraction (36 x 20.25 mm), the
@@ -119,6 +120,33 @@ class Land:
         return [C[i] + d[i] * t for i in range(3)]
 
 
+def extend_past_frame(lines, ext):
+    """lines that run into the reference's right or bottom border carry on past it along their own direction (ext px),
+    so a little camera orbit never shows where the trace was cut"""
+    out = []
+    for fl in lines:
+        pts = [fl[k:k + 3] for k in range(0, len(fl), 3)]
+        if all(p[0] > REF_W - 10 for p in pts):          # slivers along the screenshot's right border: not land
+            continue
+        for end in (0, 1):
+            seq = pts if end == 1 else pts[::-1]
+            x, y = seq[-1][0], seq[-1][1]
+            right, bottom = x > REF_W - 8, y > REF_H - 8
+            if (right or bottom) and len(seq) >= 3 and ext > 0:
+                j = max(0, len(seq) - 6)
+                dx, dy = x - seq[j][0], y - seq[j][1]
+                L = math.hypot(dx, dy)
+                if L > 1e-6:
+                    dx, dy = dx / L, dy / L
+                    if (right and dx > 0.3) or (bottom and dy > 0.3):    # heading out through that border
+                        ink = seq[-1][2]
+                        n = int(ext / 8.0)
+                        seq = seq + [[x + dx * 8 * i, y + dy * 8 * i, ink] for i in range(1, n + 1)]
+            pts = seq if end == 1 else seq[::-1]
+        out.append([c for p in pts for c in p])
+    return out
+
+
 def r3(v):
     return [round(v[0], 3), round(v[1], 3), round(v[2], 3)]
 
@@ -129,7 +157,7 @@ def make_network(trace, params=None):
         P.update(params)
     land = Land(P)
     lines = []
-    for fl in trace["lines"]:
+    for fl in extend_past_frame(trace["lines"], P["overscan"]):
         out = []
         for k in range(0, len(fl), 3):
             p = land.land_on(fl[k], fl[k + 1])

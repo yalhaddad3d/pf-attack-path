@@ -163,11 +163,11 @@ for c in geo.children():
 ns = {}
 exec(open(GEN_FILE).read(), ns)
 LABELS = dict(dome="Summit Height", dome_w="Summit Footprint", ridge="Fold Height", swell="Swell",
-              lift_path="Path Lift", lift_net="Sub-path Lift", lift_stray="Stray Lift")
+              lift_path="Path Lift", lift_net="Sub-path Lift", lift_stray="Stray Lift", overscan="Overscan (px past the frame)")
 ptg = geo.parmTemplateGroup()
 f = hou.FolderParmTemplate("pfroute", "Pathfynder Route", folder_type=hou.folderType.Tabs)
 for k, dv in ns["DEFAULTS"].items():
-    f.addParmTemplate(hou.FloatParmTemplate(k, LABELS[k], 1, default_value=(float(dv),), min=0.0, max=12.0))
+    f.addParmTemplate(hou.FloatParmTemplate(k, LABELS[k], 1, default_value=(float(dv),), min=0.0, max=max(12.0, float(dv) * 2)))
 f.addParmTemplate(hou.ButtonParmTemplate("export_web", "Export to Web",
                   script_callback='exec(hou.node("/obj/%s").userData("export_code"))' % NAME,
                   script_callback_language=hou.scriptLanguage.Python))

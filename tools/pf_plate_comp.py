@@ -25,7 +25,7 @@ ap.add_argument("--home", type=int, default=193)
 ap.add_argument("--fps", type=int, default=24)
 ap.add_argument("--halation", type=float, default=0.07)
 ap.add_argument("--grain", type=float, default=0.018)
-ap.add_argument("--vignette", type=float, default=0.06)
+ap.add_argument("--vignette", type=float, default=0.0)    # the page draws the vignette over plate and live alike
 ap.add_argument("--crf", type=int, default=20)
 a = ap.parse_args()
 
@@ -68,19 +68,30 @@ rad = np.hypot((xx - W / 2) / (W / 2), (yy - H / 2) / (H / 2)) / np.sqrt(2)
 vig = 1 - a.vignette * np.clip(rad, 0, 1) ** 2.2
 edge = np.clip((rad - 0.55) / 0.45, 0, 1)[..., None] ** 2
 TINT = np.array([0.16, 0.38, 1.0], np.float32)          # BGR: red-orange
+PAPER_BGR = np.array([238, 243, 242], np.float32) / 255  # #f2f3ee: what the page is, so live <-> render is seamless
+
+
+def look(img):
+    """halation, vignette, edge softness (everything before grain)"""
+    lum = img @ np.array([0.0722, 0.7152, 0.2126], np.float32)
+    hi = np.clip((lum - 0.72) / 0.28, 0, 1)
+    glow = cv2.GaussianBlur(hi, (0, 0), H * 0.012)
+    img = img + a.halation * (glow - hi * 0.85)[..., None] * TINT     # the glow spills past the highlights
+    soft = cv2.GaussianBlur(img, (0, 0), 1.2)
+    return (img * (1 - edge * 0.6) + soft * edge * 0.6) * vig[..., None]
+
+
+# paper re-balance: after the look, the open paper (upper left of the plate, empty in every frame) must be #f2f3ee again
+hl = look(tone(hf)) / vig[..., None]      # balance the paper as it is at the centre; the vignette stays on top
+pz = hl[int(H * 0.06):int(H * 0.3), int(W * 0.04):int(W * 0.3)].reshape(-1, 3)
+BAL = PAPER_BGR / np.median(pz, 0)
+print("paper balance (BGR gains)", np.round(BAL, 4))
 rng = np.random.default_rng(1)
 tmp = a.out + ".frames"
 os.makedirs(tmp, exist_ok=True)
 for i, f in enumerate(files):
-    img = tone(cv2.imread(f, cv2.IMREAD_COLOR).astype(np.float32) / 255)
+    img = look(tone(cv2.imread(f, cv2.IMREAD_COLOR).astype(np.float32) / 255)) * BAL   # 2 halation, 3 vignette, paper
     lum = img @ np.array([0.0722, 0.7152, 0.2126], np.float32)
-    # ---- 2 halation
-    hi = np.clip((lum - 0.72) / 0.28, 0, 1)
-    glow = cv2.GaussianBlur(hi, (0, 0), H * 0.012)
-    img = img + a.halation * (glow - hi * 0.85)[..., None] * TINT     # the glow spills past the highlights
-    # ---- 3 vignette + edge softness
-    soft = cv2.GaussianBlur(img, (0, 0), 1.2)
-    img = (img * (1 - edge * 0.6) + soft * edge * 0.6) * vig[..., None]
     # ---- 4 grain: more in the shadows, a little chroma
     g = rng.standard_normal((H, W), dtype=np.float32)
     gc = rng.standard_normal((H, W, 3), dtype=np.float32) * 0.25
@@ -91,6 +102,7 @@ for i, f in enumerate(files):
     if i % 48 == 0:
         print("comp %d / %d" % (i + 1, len(files)))
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(a.fps), "-i", os.path.join(tmp, "f%04d.png"),
-                "-c:v", "libx264", "-preset", "slow", "-crf", str(a.crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-                a.out], check=True)
+                "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "slow", "-crf", str(a.crf),
+                "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                "-color_range", "tv", "-movflags", "+faststart", a.out], check=True)   # tagged: browsers decode the paper exactly
 print("wrote", a.out)
