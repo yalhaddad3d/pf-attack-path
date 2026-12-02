@@ -71,9 +71,9 @@ DIRT = 0.35                         # lens dirt roughness at full smudge
 # ---- look (sRGB 0-255) ----
 PAPER = (242, 243, 238)
 INK = (12, 12, 13)                  # the web uses 40,40,38; darker here so the lines can go past the reference
-LINE_GAIN = 6.0                    # 0.8 on the web. Arnold's ~1 px tubes, the 180 degree shutter (the camera is
+LINE_GAIN = 7.5                    # 0.8 on the web. Arnold's ~1 px tubes, the 180 degree shutter (the camera is
                                    # mid-drift at home: ~1.5 px of blur) and the lens eat ink; at 3.5 the lines measured
-                                   # 69% of the reference, this aims past it (about 130-140%)
+                                   # 69% of the reference; 6.0 aimed past it, 7.5 + thicker tubes (Houdini) go further
 NET = (110, 111, 108)
 PATH_LIT, PATH_DIM = (78, 78, 77), (200, 201, 197)
 HAZE = 0.0008                       # was 0.0025: it greyed the whole frame
@@ -672,7 +672,7 @@ for i in range(PIECES):
     p0, p1 = at(ROUTE, CUM, a0), at(ROUTE, CUM, a1)
     mid = tuple((p0[k] + p1[k]) / 2 for k in range(3))
     L = math.dist(p0, p1)
-    rad = 0.5 * 1.9 * 1.15 * K1 * math.dist(HOME, mid)    # 1.9 reference px wide, a touch over the trace
+    rad = 0.5 * 2.4 * 1.15 * K1 * math.dist(HOME, mid)    # 2.4 reference px wide (the trace's width), a touch over it
     cyl = cmds.polyCylinder(name="PLATE_drawn%03d" % i, radius=rad, height=L * 1.04, sx=8, sy=1, sz=0, ax=(0, 1, 0), ch=False)[0]
     cyl = cmds.parent(cyl, drawn)[0]
     cmds.xform(cyl, worldSpace=True, translation=mid)

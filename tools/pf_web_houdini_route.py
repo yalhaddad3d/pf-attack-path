@@ -196,7 +196,7 @@ def wrangle(name, code, run_over, inp):
 VF = ns["VFOV"]
 PX = 2 * math.tan(math.radians(VF) / 2) / PLATE_H          # world size of one plate pixel per unit of distance
 BAND_D = (31.0, 37.0, 43.0, 50.0)
-WIDTH = dict(grid=1.0, net=1.6, link=0.9, route=1.9)       # in reference px, like the website
+WIDTH = dict(grid=1.5, net=2.3, link=0.9, route=2.4)       # in reference px (web: 1.0 / 1.6 / 0.9 / 1.9); thicker for the plate
 parts = []
 for k, w in WIDTH.items():
     for b, d in enumerate(BAND_D):
