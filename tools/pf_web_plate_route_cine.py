@@ -348,10 +348,6 @@ def write_arc(shape, fn):
     mesh.setVertexColors(cols, om.MIntArray(list(range(len(pts)))))
 
 
-for s in KIND.get("route", []):
-    write_arc(s, lambda p: d_on(ROUTE, CUM, p) / RT)
-for s in KIND.get("rnode", []):
-    write_arc(s, lambda p: CUM[min(range(len(ROUTE)), key=lambda k: math.dist(p, ROUTE[k]))] / RT)
 FLAT_KINDS = ("grid", "net", "link", "route")
 for k, shapes in KIND.items():
     for s in shapes:
@@ -464,7 +460,7 @@ def path_flat(name):
 sg_for(grid_shader(), KIND.get("grid", []))
 sg_for(const_flat("PLATE_net", NET, 0.7), KIND.get("net", []))
 sg_for(const_flat("PLATE_link", INK, 0.07), KIND.get("link", []))
-sg_for(path_flat("PLATE_route"), KIND.get("route", []))
+sg_for(const_flat("PLATE_route_trace", PATH_DIM, 1.0), KIND.get("route", []))     # the faint trace; the drawn path is built below
 
 
 # =========================================================================== real surfaces: the node cubes
@@ -513,12 +509,8 @@ def cube_shader(name, base_srgb, rough=(0.28, 0.5), wear=0.25, size=0.05, base_p
     return m
 
 
-# path nodes: drawn dark, else the faint trace (the cube's base colour follows the path mask)
-pn_bl = cmds.shadingNode("blendColors", asUtility=True, name="PLATE_rnode_state")
-cmds.setAttr(pn_bl + ".color1", *L3((22, 22, 22)), type="double3")
-cmds.setAttr(pn_bl + ".color2", *L3(PATH_DIM), type="double3")
-cmds.connectAttr(path_mask("PLATE_rnode"), pn_bl + ".blender")
-sg_for(cube_shader("PLATE_rnode", (22, 22, 22), size=0.12, base_plug=pn_bl + ".output"), KIND.get("rnode", []))
+# path nodes from Houdini: the faint (undrawn) state; the drawn cubes are built below with the drawn path
+sg_for(cube_shader("PLATE_rnode", PATH_DIM, size=0.12), KIND.get("rnode", []))
 sg_for(cube_shader("PLATE_host", (168, 169, 165), size=0.05), KIND.get("host", []))
 sg_for(cube_shader("PLATE_netnode", (186, 187, 183), size=0.06), KIND.get("netnode", []))
 for k in ("rnode", "host", "netnode"):
@@ -656,9 +648,62 @@ for f, s_ in enumerate(shake_at(t) for t in T):
     cmds.setKeyframe(AIMC, attribute="offsetX", time=f + 1, value=s_[0])
     cmds.setKeyframe(AIMC, attribute="offsetY", time=f + 1, value=s_[1])
 
+# =========================================================================== the drawn attack path: real geometry, keyed visibility
+# (no per-vertex user data: short tubes along the path appear as the head passes; colour fades with ctrl.lit)
+K1 = 2 * math.tan(math.radians(VFOV) / 2) / REF_H         # world size of one reference px per unit of distance
+drawn = cmds.group(empty=True, name="PLATE_DRAWN", parent=plate)
+
+
+def step_keys(node, attr, vals):
+    sel = om.MSelectionList()
+    sel.add(node + "." + attr)
+    fn = oma.MFnAnimCurve()
+    fn.create(sel.getPlug(0), TU)
+    fn.addKeys(times, vals, oma.MFnAnimCurve.kTangentStep, oma.MFnAnimCurve.kTangentStep)
+
+
+lit_m = cmds.shadingNode("aiFlat", asShader=True, name="PLATE_route_drawn_MTL")
+cmds.connectAttr(display_ramp("PLATE_route_drawn", PATH_DIM, PATH_LIT, ctrl + ".lit"), lit_m + ".color")
+lit_sg = sg_for(lit_m, [])
+PIECES = 160
+for i in range(PIECES):
+    a0, a1 = RT * i / PIECES, RT * (i + 1) / PIECES
+    p0, p1 = at(ROUTE, CUM, a0), at(ROUTE, CUM, a1)
+    mid = tuple((p0[k] + p1[k]) / 2 for k in range(3))
+    L = math.dist(p0, p1)
+    rad = 0.5 * 1.9 * 1.15 * K1 * math.dist(HOME, mid)    # 1.9 reference px wide, a touch over the trace
+    cyl = cmds.polyCylinder(name="PLATE_drawn%03d" % i, radius=rad, height=L * 1.04, sx=8, sy=1, sz=0, ax=(0, 1, 0), ch=False)[0]
+    cyl = cmds.parent(cyl, drawn)[0]
+    cmds.xform(cyl, worldSpace=True, translation=mid)
+    d = [p1[k] - p0[k] for k in range(3)]
+    ry = math.degrees(math.atan2(d[0], d[2]))
+    rx = math.degrees(math.atan2(math.hypot(d[0], d[2]), d[1]))
+    cmds.xform(cyl, worldSpace=True, rotation=(rx, ry, 0), rotateOrder="xyz")   # X tilts the tube off +Y, then Y turns it
+    sh = cmds.listRelatives(cyl, shapes=True, fullPath=True)[0]
+    cmds.sets(sh, edit=True, forceElement=lit_sg)
+    for a_ in ("castsShadows", "receiveShadows", "aiVisibleInSpecularReflection", "aiVisibleInDiffuseReflection"):
+        try_set(sh + "." + a_, 0)
+    arc = (a0 + a1) / 2 / RT
+    step_keys(cyl, "visibility", [1.0 if (PROG[f] * RT >= (a0 + a1) / 2 and LIT[f] > 0.002) else 0.0 for f in range(NFR)])
+
+# drawn node cubes: dark, lit faces, appear when the head reaches them; base colour fades with ctrl.lit
+nb = cmds.shadingNode("blendColors", asUtility=True, name="PLATE_rnode_drawn_state")
+cmds.setAttr(nb + ".color1", *L3((22, 22, 22)), type="double3")
+cmds.setAttr(nb + ".color2", *L3(PATH_DIM), type="double3")
+cmds.connectAttr(ctrl + ".lit", nb + ".blender")
+node_sg = sg_for(cube_shader("PLATE_rnode_drawn", (22, 22, 22), size=0.12, base_plug=nb + ".output"), [])
+for k, p in enumerate(ROUTE):
+    big = k in (0, len(ROUTE) - 1)
+    size = (12.5 if big else 7.4) * 1.06 * K1 * math.dist(HOME, p)
+    c = cmds.polyCube(name="PLATE_drawnNode%02d" % k, w=size, h=size, d=size, ch=False)[0]
+    c = cmds.parent(c, drawn)[0]
+    cmds.xform(c, worldSpace=True, translation=p)
+    cmds.sets(cmds.listRelatives(c, shapes=True, fullPath=True)[0], edit=True, forceElement=node_sg)
+    step_keys(c, "visibility", [1.0 if (PROG[f] * RT >= CUM[k] - 1e-6 and LIT[f] > 0.002) else 0.0 for f in range(NFR)])
+print("cine: drawn path built (%d pieces, %d node cubes)" % (PIECES, len(ROUTE)))
+
 # =========================================================================== signals (rounded cubes)
 grp = cmds.group(empty=True, name="PLATE_DOTS", parent=plate)
-K1 = 2 * math.tan(math.radians(VFOV) / 2) / REF_H
 sig_sg = sg_for(cube_shader("PLATE_sig", (14, 14, 14), size=0.08), [])
 nsig_sg = sg_for(cube_shader("PLATE_nsig", (70, 71, 68), size=0.04), [])
 
