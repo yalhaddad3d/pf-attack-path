@@ -9,9 +9,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 /* V8  the membrane hero: "See The Paths. Change The Outcome."
-   PICTURE a rippled wireframe membrane authored in Houdini (/obj/pf_web_tube, a formula this page shares) curls
-           over and around the viewer and rushes off to a vanishing point right of centre; a loose network floats
-           inside it. The attack path crosses the frame left to right: PRIV ESC. -> CRITICAL -> 10.14.10.112 -> PORTAL-03.
+   PICTURE a rippled wireframe curtain authored in Houdini (/obj/pf_web_curtain), read from the reference frame:
+           close and upright on the left, sweeping away to a dense hem just below the horizon on the right; a loose
+           network floats in front of it. The attack path crosses the frame left to right: PRIV ESC. -> CRITICAL -> 10.14.10.112 -> PORTAL-03.
    MOTION  a 16 s seamless loop: dark -> the attack ignites left to right -> holds -> fades; the camera drifts on sines
            so the grid slides past in parallax.
    PLATE   hands off, the Arnold render plays with the live labels locked to it; grab the view and it crossfades into
@@ -26,20 +26,20 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;
 canvas:active{cursor:grabbing}
 #labels{position:fixed;inset:0;pointer-events:none;z-index:3}
 .lab{position:absolute;left:0;top:0;display:flex;align-items:center;gap:8px;white-space:nowrap;
-  font:600 11px/1 Geist,system-ui,sans-serif;letter-spacing:.02em;text-transform:uppercase;color:var(--limed);will-change:transform,opacity}
+  font:600 max(9.5px,.86vw)/1 Geist,system-ui,sans-serif;letter-spacing:.02em;text-transform:uppercase;color:var(--limed);will-change:transform,opacity}
 .lab i{display:block;flex:none;width:9px;height:9px;border:1px solid var(--limed);display:grid;place-items:center;margin-left:-4.5px}
 .lab i:after{content:"";width:3px;height:3px;background:var(--limed)}
-nav.top{position:fixed;z-index:6;top:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;
+nav.top{position:fixed;z-index:6;top:max(14px,1.8vw);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;
   background:rgba(22,23,22,.82);border-radius:7px;padding:4px 6px 4px 12px;backdrop-filter:blur(8px)}
-nav.top b{font-weight:500;font-size:13px;margin-right:16px;letter-spacing:-.005em}
-nav.top a{font-size:11.5px;color:#d9dad3;text-decoration:none;padding:8px 12px;border-radius:5px}
+nav.top b{font-weight:500;font-size:max(12px,1.08vw);margin-right:max(12px,1.4vw);letter-spacing:-.005em}
+nav.top a{font-size:max(10.5px,.8vw);color:#d9dad3;text-decoration:none;padding:max(7px,.7vw) max(10px,1.1vw);border-radius:5px}
 nav.top a:hover{background:rgba(255,255,255,.06)}
-.contact{position:fixed;z-index:6;top:26px;right:30px;font-size:11.5px;color:#e6e7e0;text-decoration:none}
-.hero{position:fixed;z-index:4;left:30px;bottom:30px;right:30px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;pointer-events:none}
-.hero h1{margin:0;font-weight:400;font-size:clamp(32px,4.4vw,74px);line-height:1.04;letter-spacing:-.02em;color:var(--ink);text-shadow:0 0 30px rgba(5,5,5,.9)}
-.hero p{margin:26px 0 0;max-width:23em;font-size:clamp(11.5px,.85vw,14px);line-height:1.45;color:#bfc1b9;text-shadow:0 0 14px #050505}
-.cta{pointer-events:auto;font:500 12.5px/1 Geist,system-ui,sans-serif;color:#0d0e0a;background:var(--lime);border:0;border-radius:7px;
-  padding:11px 14px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.contact{position:fixed;z-index:6;top:max(22px,2.9vw);right:max(20px,2.8vw);font-size:max(10.5px,.8vw);color:#e6e7e0;text-decoration:none}
+.hero{position:fixed;z-index:4;left:max(20px,2.8vw);bottom:max(22px,3.2vw);right:max(20px,1.7vw);display:flex;align-items:flex-end;justify-content:space-between;gap:24px;pointer-events:none}
+.hero h1{margin:0;font-weight:400;font-size:clamp(30px,3.78vw,84px);line-height:1.06;letter-spacing:-.02em;color:var(--ink);text-shadow:0 0 30px rgba(5,5,5,.9)}
+.hero p{margin:2.4vw 0 0;max-width:24em;font-size:clamp(11px,.86vw,17px);line-height:1.45;color:#bfc1b9;text-shadow:0 0 14px #050505}
+.cta{pointer-events:auto;font:500 max(11px,.92vw)/1 Geist,system-ui,sans-serif;color:#0d0e0a;background:var(--lime);border:0;border-radius:7px;
+  padding:max(9px,.85vw) max(11px,.85vw);cursor:pointer;text-decoration:none;white-space:nowrap}
 .cta:hover{filter:brightness(1.06)}
 .cta:focus-visible,nav.top a:focus-visible,.contact:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
 .src{position:fixed;z-index:5;right:30px;top:58px;font:10.5px/1.4 "Geist Mono",monospace;color:var(--dim);letter-spacing:.04em;
@@ -58,7 +58,7 @@ html.clean .hero,html.clean nav.top,html.clean .contact,html.clean .src,html.cle
 </head>
 <body>
 <video id="plate" muted loop playsinline preload="auto" aria-hidden="true"></video>
-<div id="load">Loading Houdini membrane…</div>
+<div id="load">Loading Houdini curtain…</div>
 <div id="labels" aria-hidden="true"></div>
 <nav class="top" aria-label="Main"><b>Pathfynder</b><a href="#">How it works</a><a href="#">Why Pathfynder</a><a href="#">Careers</a></nav>
 <a class="contact" href="#">Contact Us</a>
@@ -79,7 +79,7 @@ if (QS.has('clean')) document.documentElement.classList.add('clean');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const D2R = Math.PI / 180;
 
-// ---- the loop: identical maths in the Maya plate script (pf_web_plate_tube.py); a plate json overrides these
+// ---- the loop: identical maths in the Maya plate script (pf_web_plate_curtain.py); a plate json overrides these
 let TIM = {loop: 16, lit_in: [.4, 1.2], lit_out: [12.6, 14.6], route: [1, 8]};
 let CAMP = {yaw: 4, pitch: 6, drift: {x: .35, y: .15, z: .9, yaw: 1.2, pitch: .5}};
 let SIGS = {route: {spacing: 6, speed: 4, length: .9, beads: 7, head: .05},
@@ -87,38 +87,10 @@ let SIGS = {route: {spacing: 6, speed: 4, length: .9, beads: 7, head: .05},
 const ss = (a, b, x) => { const t = Math.min(Math.max((x - a) / Math.max(b - a, 1e-9), 0), 1); return t * t * (3 - 2 * t); };
 const litAt = t => ss(TIM.lit_in[0], TIM.lit_in[1], t) * (1 - ss(TIM.lit_out[0], TIM.lit_out[1], t));
 const hsh = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
-function camAt(t) {   // = cam_at() in the plate script
-  const w = 2 * Math.PI * t / TIM.loop, d = CAMP.drift;
+function camAt(t) {   // = cam_at() in the plate script (?rest holds the camera at its rest pose)
+  const w = QS.has('rest') ? 0 : 2 * Math.PI * t / TIM.loop, d = CAMP.drift;
   return {p: [d.x * Math.sin(w), d.y * Math.sin(2 * w), -d.z * Math.sin(w)],
           pitch: CAMP.pitch + d.pitch * Math.sin(2 * w), yaw: CAMP.yaw + d.yaw * Math.sin(w)};
-}
-
-// ---- the membrane: = surface() / grid_lines() in pf_generator_tube.py
-function surface(phi, z, P) {
-  const a = phi * D2R;
-  const rip = P.ripple * (.6 * Math.sin(.31 * z + 2 * a) + .4 * Math.sin(.17 * z - 3.1 * a + 1.3));
-  const r = P.radius * (1 + .08 * Math.sin(.045 * z + .7)) + rip;
-  return tubeToWorld([P.cx + r * Math.cos(a) * P.wide, P.cy + r * Math.sin(a), z], P);
-}
-function tubeToWorld(p, P) {
-  const t = P.tilt * D2R, u = P.turn * D2R; let [x, y, z] = p;
-  [y, z] = [y * Math.cos(t) - z * Math.sin(t), y * Math.sin(t) + z * Math.cos(t)];
-  [x, z] = [x * Math.cos(u) + z * Math.sin(u), -x * Math.sin(u) + z * Math.cos(u)];
-  return [x, y, z];
-}
-function gridLines(P, stepAlong = .6, stepRing = 2) {
-  const out = [], z0 = -1, z1 = -P.length, na = P.along, nr = P.rings;
-  for (let i = 0; i < na; i++) {
-    const phi = P.phi0 + (P.phi1 - P.phi0) * i / (na - 1), pts = []; let z = z0;
-    while (z >= z1) { pts.push(surface(phi, z, P)); z -= stepAlong * (1 + Math.abs(z) / 25); }
-    out.push(pts);
-  }
-  for (let j = 0; j < nr; j++) {
-    const u = j / (nr - 1), z = z0 + (-P.ring_len - z0) * Math.pow(u, 1.25), m = Math.max(8, Math.floor((P.phi1 - P.phi0) / stepRing)), pts = [];
-    for (let k = 0; k <= m; k++) pts.push(surface(P.phi0 + (P.phi1 - P.phi0) * k / m, z, P));
-    out.push(pts);
-  }
-  return out;
 }
 
 // ---------------------------------------------------------------- renderer, camera
@@ -224,7 +196,7 @@ function points(list, mat) {   // list: [{p, s (px at 10 units), c, lit:[path, a
 
 // ---------------------------------------------------------------- build from the Houdini network
 let W = null;
-const fadeOf = p => .3 + .7 * (1 - ss(8, 110, Math.hypot(p[0], p[1], p[2])));
+const fadeOf = p => .35 + .65 * (1 - ss(10, 200, Math.hypot(p[0], p[1], p[2])));   // = fade_of() in the plate script
 function poly(pts) { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2])); return {pts, cum, L: cum[cum.length - 1]}; }
 function at(pl, d) { d = Math.max(0, Math.min(pl.L, d)); const {pts, cum} = pl;
   for (let i = 0; i < cum.length - 1; i++) if (cum[i + 1] >= d) { const t = (d - cum[i]) / Math.max(cum[i + 1] - cum[i], 1e-9), a = pts[i], b = pts[i + 1];
@@ -234,20 +206,24 @@ const segsOf = pts => pts.slice(1).map((b, k) => ({a: pts[k], b, fa: fadeOf(pts[
 
 function build(net) {
   const P = net.params; CAMP.yaw = P.yaw; CAMP.pitch = P.pitch; HFOV = 2 * Math.atan(18 / P.focal) / D2R;
-  // the membrane: fine grey wire, fading with distance
+  // the curtain (Houdini's lines, exactly): fine grey wire, fading with distance; cross lines fade upward
   const grid = [];
-  for (const pts of gridLines(P)) grid.push(...segsOf(pts));
-  segments(grid, lineMat({color: 0xc9cac2, px: 1, alpha: .27}));
+  net.grid.forEach((g, gi) => {
+    const pts = []; for (let i = 0; i < g.length; i += 3) pts.push([g[i], g[i + 1], g[i + 2]]);
+    const k = net.grid_alpha ? net.grid_alpha[gi] : 1;
+    for (const sg of segsOf(pts)) { sg.fa *= k; sg.fb *= k; grid.push(sg); }
+  });
+  segments(grid, lineMat({color: 0xd2d3ca, px: 1.1, alpha: .52}));
   const H = net.hosts, rp = net.route;
   const linkPairs = net.links.map(([i, j]) => [H[i].slice(0, 3), H[j].slice(0, 3)]).concat(net.taps.map(([k, j]) => [rp[k], H[j].slice(0, 3)]));
-  segments(linkPairs.map(([a, b]) => ({a, b, fa: fadeOf(a), fb: fadeOf(b)})), lineMat({color: 0x9a9e8e, px: 1, alpha: .32}));
+  segments(linkPairs.map(([a, b]) => ({a, b, fa: fadeOf(a), fb: fadeOf(b)})), lineMat({color: 0xa4a898, px: 1, alpha: .42}));
   // the attack path: dim trace, bloom, lit core
   const route = poly(rp);
   const rs = rp.slice(1).map((b, k) => ({a: rp[k], b, fa: 1, fb: 1, sa: route.cum[k] / route.L, sb: route.cum[k + 1] / route.L}));
   segments(rs, lineMat({color: 0xc4dc52, px: 16, path: 1, glow: .28, dim: .1, peak: 1, blending: 'add'}));
   segments(rs, lineMat({color: 0xd3e47e, px: 2.2, path: 1, hot: 1, dim: .32, peak: 1.2, blending: 'max'}));
-  points(H.map(h => ({p: h.slice(0, 3), s: 2.2 + 3 * h[3], c: [.55 * fadeOf(h), .57 * fadeOf(h), .5 * fadeOf(h)]})), pointMat({}));
-  points(rp.map((p, k) => ({p, s: 9, c: [.86, .92, .6], lit: [1, route.cum[k] / route.L, 1.15]})), pointMat({}));
+  points(H.map(h => ({p: h.slice(0, 3), s: 3 + 3.5 * h[3], c: [.62 * fadeOf(h), .64 * fadeOf(h), .57 * fadeOf(h)]})), pointMat({}));
+  points(rp.map((p, k) => ({p, s: 12, c: [.86, .92, .6], lit: [1, route.cum[k] / route.L, 1.15]})), pointMat({}));
   points(net.dust.map(d => ({p: d.slice(0, 3), s: .8 + d[3] * 1.6, c: [.3 * fadeOf(d), .31 * fadeOf(d), .28 * fadeOf(d)]})), pointMat({round: 1}));
   // comets (same lanes and hash as the render)
   const lanes = [];
@@ -357,12 +333,12 @@ function frame() {
 (async () => {
   try {
     const man = await getJSON('manifest.json');
-    const plates = (man.plates || []).filter(p => p.layout === 'tube');
+    const plates = (man.plates || []).filter(p => p.layout === 'curtain');
     let pj = null;
     if (plates.length) { try { pj = await getJSON(plates[plates.length - 1].file); } catch (e) { console.warn(e); } }
     let netV = pj ? pj.network : null;
-    if (netV == null) { const ns = (man.networks || []).filter(n => n.layout === 'tube'); netV = ns.length ? ns[ns.length - 1].v : null; }
-    if (netV == null) throw new Error('no tube network in manifest');
+    if (netV == null) { const ns = (man.networks || []).filter(n => n.layout === 'curtain'); netV = ns.length ? ns[ns.length - 1].v : null; }
+    if (netV == null) throw new Error('no curtain network in manifest');
     const net = await getJSON('pf_network_v' + String(netV).padStart(3, '0') + '.json');
     if (pj) { Object.assign(TIM, pj.timing); if (pj.signals) Object.assign(SIGS, pj.signals); }
     build(net);
@@ -378,7 +354,7 @@ function frame() {
     }
     resize();
     document.getElementById('load').style.opacity = 0;
-  } catch (e) { document.getElementById('load').textContent = 'Could not load the membrane: ' + e.message; console.error(e); }
+  } catch (e) { document.getElementById('load').textContent = 'Could not load the curtain: ' + e.message; console.error(e); }
 })();
 resize();
 frame();
