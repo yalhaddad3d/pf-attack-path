@@ -97,6 +97,35 @@
         "dust": 260,
         "cam": 28.0
       }
+    },
+    {
+      "v": 6,
+      "file": "pf_network_v006.json",
+      "source": "pf_generator_tube.py (same code as Houdini /obj/pf_web_tube)",
+      "layout": "tube",
+      "date": "2026-12-02",
+      "params": {
+        "seed": 812,
+        "radius": 7.0,
+        "wide": 1.5,
+        "cx": 0.6,
+        "cy": 0.9,
+        "turn": -16.0,
+        "tilt": -3.0,
+        "length": 170.0,
+        "phi0": 22.0,
+        "phi1": 232.0,
+        "along": 140,
+        "rings": 120,
+        "ring_len": 55.0,
+        "ripple": 0.6,
+        "hosts": 110,
+        "links": 0.55,
+        "dust": 500,
+        "yaw": 4.0,
+        "pitch": 6.0,
+        "focal": 35.0
+      }
     }
   ],
   "cameras": [
