@@ -22,8 +22,7 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
 body{font-family:Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 #plate{position:fixed;inset:0 0 0 auto;width:100%;height:100%;object-fit:cover;object-position:right center;z-index:0;opacity:0;transition:opacity .9s}
-canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;z-index:1;cursor:grab;touch-action:none}
-canvas:active{cursor:grabbing}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;z-index:1}
 .hair{position:fixed;z-index:2;left:0;top:0;background:var(--hair);pointer-events:none;will-change:transform}
 #hx{right:0;height:1px}#hy{width:1px;height:calc(var(--u)*700)}
 #labels{position:fixed;inset:0;pointer-events:none;z-index:3}
@@ -136,6 +135,7 @@ const camera = new THREE.PerspectiveCamera(VFOV, REF[0] / REF[1], .1, 2000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = .08; controls.enablePan = false; controls.enableZoom = true;
 controls.rotateSpeed = .45; controls.minDistance = 20; controls.maxDistance = 70; controls.maxPolarAngle = Math.PI * .46;
+controls.enabled = false;   // the camera is locked: it drifts on its own, the viewer can't move it
 const world = new THREE.Group(); scene.add(world);
 // framing: height always fits, the land stays anchored to the right edge (as in the reference); wider than the 16:9
 // plate, the extra width is paper on the left and the plate fades into it

@@ -205,6 +205,13 @@
       "layout": "route",
       "source": "pf_generator_route.py: 35 mm on full frame, 16:9 extraction (36 x 20.25 mm); same as the Houdini export v004",
       "date": "2026-12-02"
+    },
+    {
+      "v": 6,
+      "file": "pf_route_v006.json",
+      "layout": "route",
+      "source": "pf_generator_route.py, 16:9; the floating strays and their links left out; same as the Houdini export v006",
+      "date": "2026-12-02"
     }
   ]
 }

@@ -3,8 +3,11 @@
 # (e.g. scenes/pathfynder-route-cine-01.ma), after Export to Web on /obj/pf_web_route in Houdini. 16:9 plate.
 # The plain version (pf_web_plate_route.py) is untouched; this one adds the camera, light and surface work.
 #
-# What stays exact: the survey lines, sub-paths and paper keep the reference's traced tones (flat shaders). The
-# comp (tools/pf_plate_comp.py) then locks the paper and the line tones back onto the reference at the home frame.
+# What stays exact: the survey lines, sub-paths and paper keep the reference's traced tones (flat shaders), and those
+# tones are pre-compensated through YOUR view transform (ACES): each flat colour is solved so it DISPLAYS as the
+# reference (paper #f2f3ee, the lines' ink), while lit things (cubes, dust, lens) still get ACES' film roll-off. The
+# lights are raised by the same number of stops, so the cubes keep their place against the paper. The comp
+# (pf_plate_comp.py) then only polishes the last few percent at the home frame.
 # Everything that is a real object gets real treatment:
 #
 # LENS + CAMERA
@@ -22,7 +25,7 @@
 #               source, its broken light falls across the land's nodes and through the haze
 #   key         a softbox (textured quad light) up right: its grid shows in the cube reflections
 #   sky         a dim paper-tone dome for ambient; black negative-fill cards off camera right deepen the cubes' right faces
-#   haze        aiAtmosphereVolume, density 0.0025: far lines lose contrast, the window throws faint shafts
+#   haze        aiAtmosphereVolume, density 0.0008: far lines lose a little contrast, the window throws faint shafts
 #   dust        a few dozen specks drifting in the window beam near the lens, blurred into oval bokeh
 # SURFACES (node cubes: DC-03, path nodes, hosts, signals)
 #   aiRoundCorners bevel at render time, roughness broken up by a noise smudge, edge wear by aiCurvature
@@ -71,7 +74,7 @@ INK = (40, 40, 38)
 LINE_GAIN = 0.8
 NET = (110, 111, 108)
 PATH_LIT, PATH_DIM = (78, 78, 77), (200, 201, 197)
-HAZE = 0.0025
+HAZE = 0.0008                       # was 0.0025: it greyed the whole frame
 BLOOM = dict(strength=0.04, radius=6, threshold=2.0)
 
 SIG = dict(spacing=5.0, speed=3.2, length=1.2, beads=7, head=6.5)
@@ -105,6 +108,45 @@ def L3(rgb):
 def hsh(a, b):
     x = math.sin(a * 12.9898 + b * 78.233) * 43758.5453
     return x - math.floor(x)
+
+
+# ---- display compensation: solve the rendering-space value that DISPLAYS as a given sRGB colour under the current view
+def _cm_on():
+    try:
+        return bool(cmds.colorManagementPrefs(q=True, cmEnabled=True))
+    except Exception:
+        return False
+
+
+def to_display(rgb):
+    return cmds.colorManagementConvert(toDisplaySpace=[float(c) for c in rgb])
+
+
+_SC = {}
+
+
+def scene_for(srgb):
+    """rendering-space rgb whose display value is srgb (0-255) under the view transform in use (ACES by default)"""
+    key = tuple(int(round(c)) for c in srgb)
+    if key in _SC:
+        return _SC[key]
+    if not _cm_on():
+        _SC[key] = L3(srgb)
+        return _SC[key]
+    out = []
+    for c in range(3):
+        tgt = srgb[c] / 255.0
+        lo, hi = -14.0, 7.0                     # log2 of the value
+        for _ in range(34):
+            mid = 0.5 * (lo + hi)
+            v = 2.0 ** mid
+            if to_display((v, v, v))[c] < tgt:
+                lo = mid
+            else:
+                hi = mid
+        out.append(2.0 ** (0.5 * (lo + hi)))
+    _SC[key] = tuple(out)
+    return _SC[key]
 
 
 def ph(t, k=1):
@@ -196,6 +238,10 @@ HOME, TGT, VFOV = tuple(CAMD["pos"]), tuple(CAMD["target"]), CAMD["vfov"]
 REF_W, REF_H = CAMD["ref"]
 FOCAL = SENSOR_IN[1] * 25.4 / 2 / math.tan(math.radians(VFOV) / 2)     # 35 mm for the v002+ networks
 print("cine: network v%03d, focal %.2f mm on %.1f x %.1f mm" % (av, FOCAL, SENSOR_IN[0] * 25.4, SENSOR_IN[1] * 25.4))
+PAPER_SCENE = scene_for(PAPER)
+LIFT = math.log(max(sum(PAPER_SCENE) / 3.0, 1e-6) / (sum(L3(PAPER)) / 3.0), 2)      # stops: the view's cost on paper
+print("cine: paper solved to %s in rendering space (view: %s); lights raised %.2f stops"
+      % (tuple(round(c, 4) for c in PAPER_SCENE), cmds.colorManagementPrefs(q=True, viewTransformName=True) if _cm_on() else "off", LIFT))
 
 for base in ("PLATE_GEO", "PF_PLATE_CAM", "PLATE_LIGHTS"):
     if cmds.objExists(base):
@@ -300,19 +346,36 @@ def ud(name, attr, default=0.0):
     return n
 
 
+def display_ramp(name, c0, c1, k_plug, n=11):
+    """colour that DISPLAYS as the sRGB blend c0 -> c1 by k (0..1): a remapColor whose curves are the solved values"""
+    rc = cmds.shadingNode("remapColor", asUtility=True, name=name + "_display")
+    pts = []
+    for i in range(n):
+        k = i / float(n - 1)
+        pts.append((k, scene_for([c0[c] + (c1[c] - c0[c]) * k for c in range(3)])))
+    top = max(max(v) for _, v in pts) * 1.0001
+    cmds.setAttr(rc + ".inputMin", 0)
+    cmds.setAttr(rc + ".inputMax", 1)
+    cmds.setAttr(rc + ".outputMin", 0)
+    cmds.setAttr(rc + ".outputMax", top)
+    for c, ch in enumerate(("red", "green", "blue")):
+        cmds.connectAttr(k_plug, rc + ".color" + "RGB"[c])
+        for i, (k, v) in enumerate(pts):
+            cmds.setAttr("%s.%s[%d].%s_Position" % (rc, ch, i, ch), k)
+            cmds.setAttr("%s.%s[%d].%s_FloatValue" % (rc, ch, i, ch), v[c] / top)
+            cmds.setAttr("%s.%s[%d].%s_Interp" % (rc, ch, i, ch), 1)
+    return rc + ".outColor"
+
+
 def mix_paper(name, col, k_plug):
     m = cmds.shadingNode("aiFlat", asShader=True, name=name + "_MTL")
-    bl = cmds.shadingNode("blendColors", asUtility=True, name=name + "_blend")
-    cmds.setAttr(bl + ".color1", *L3(col), type="double3")
-    cmds.setAttr(bl + ".color2", *L3(PAPER), type="double3")
-    cmds.connectAttr(k_plug, bl + ".blender")
-    cmds.connectAttr(bl + ".output", m + ".color")
+    cmds.connectAttr(display_ramp(name, PAPER, col, k_plug), m + ".color")
     return m
 
 
 def const_flat(name, col, k):
     m = cmds.shadingNode("aiFlat", asShader=True, name=name + "_MTL")
-    cmds.setAttr(m + ".color", *L3([PAPER[i] + (col[i] - PAPER[i]) * k for i in range(3)]), type="double3")
+    cmds.setAttr(m + ".color", *scene_for([PAPER[i] + (col[i] - PAPER[i]) * k for i in range(3)]), type="double3")
     return m
 
 
@@ -366,11 +429,7 @@ def path_mask(name):
 
 def path_flat(name):
     m = cmds.shadingNode("aiFlat", asShader=True, name=name + "_MTL")
-    bl = cmds.shadingNode("blendColors", asUtility=True, name=name + "_blend")
-    cmds.setAttr(bl + ".color1", *L3(PATH_LIT), type="double3")
-    cmds.setAttr(bl + ".color2", *L3(PATH_DIM), type="double3")
-    cmds.connectAttr(path_mask(name), bl + ".blender")
-    cmds.connectAttr(bl + ".output", m + ".color")
+    cmds.connectAttr(display_ramp(name, PATH_DIM, PATH_LIT, path_mask(name)), m + ".color")
     return m
 
 
@@ -432,8 +491,8 @@ cmds.setAttr(pn_bl + ".color1", *L3((22, 22, 22)), type="double3")
 cmds.setAttr(pn_bl + ".color2", *L3(PATH_DIM), type="double3")
 cmds.connectAttr(path_mask("PLATE_rnode"), pn_bl + ".blender")
 sg_for(cube_shader("PLATE_rnode", (22, 22, 22), size=0.12, base_plug=pn_bl + ".output"), KIND.get("rnode", []))
-sg_for(cube_shader("PLATE_host", (128, 129, 125), size=0.05), KIND.get("host", []))
-sg_for(cube_shader("PLATE_netnode", (170, 171, 167), size=0.06), KIND.get("netnode", []))
+sg_for(cube_shader("PLATE_host", (168, 169, 165), size=0.05), KIND.get("host", []))
+sg_for(cube_shader("PLATE_netnode", (186, 187, 183), size=0.06), KIND.get("netnode", []))
 for k in ("rnode", "host", "netnode"):
     for s in KIND.get(k, []):
         try_set(s + ".aiSubdivType", 0)
@@ -625,7 +684,7 @@ win_s = cmds.listRelatives(win_t, shapes=True)[0]
 cmds.parent(win_t, lights)
 cmds.xform(win_t, worldSpace=True, translation=(land_c[0] - 30, land_c[1] + 34, land_c[2] - 8))
 aim_at(win_t, land_c)
-for a_, v in (("intensity", 1.0), ("coneAngle", 38), ("penumbraAngle", 4), ("aiExposure", 11.5), ("aiRadius", 0.25),
+for a_, v in (("intensity", 1.0), ("coneAngle", 38), ("penumbraAngle", 4), ("aiExposure", 11.5 + LIFT), ("aiRadius", 0.25),
               ("aiAov", "window"), ("aiVolume", 1.0), ("aiSamples", 2)):
     try_set(win_s + "." + a_, v, **({"type": "string"} if isinstance(v, str) else {}))
 cmds.setAttr(win_s + ".color", *L3((255, 236, 212)), type="double3")       # late-day window
@@ -651,7 +710,7 @@ key_s = cmds.listRelatives(key_t, shapes=True)[0]
 cmds.parent(key_t, lights)
 cmds.xform(key_t, worldSpace=True, translation=(land_c[0] + 18, land_c[1] + 22, land_c[2] + 14), scale=(4, 4, 4))
 aim_at(key_t, land_c)
-for a_, v in (("intensity", 1.0), ("exposure", 6.5), ("aiExposure", 6.5), ("aiSamples", 2), ("aiVolume", 0.3), ("aiResolution", 1024)):
+for a_, v in (("intensity", 1.0), ("exposure", 6.5 + LIFT), ("aiExposure", 6.5 + LIFT), ("aiSamples", 2), ("aiVolume", 0.3), ("aiResolution", 1024)):
     try_set(key_s + "." + a_, v)
 try_set(key_s + ".aiAov", "key", type="string")
 sbt = file_tex("PLATE_softboxTex", TEX + "/pf_softbox.png", raw=False)
@@ -662,7 +721,7 @@ sky = cmds.shadingNode("aiSkyDomeLight", asLight=True, name="PLATE_sky")
 sky_t = cmds.listRelatives(sky, parent=True)[0] if cmds.objectType(sky) == "aiSkyDomeLight" else sky
 sky_s = cmds.listRelatives(sky_t, shapes=True)[0]
 cmds.parent(sky_t, lights)
-for a_, v in (("intensity", 0.35), ("camera", 0), ("aiVolume", 0.0)):
+for a_, v in (("intensity", 0.35 * 2 ** LIFT), ("camera", 0), ("aiVolume", 0.0)):
     try_set(sky_s + "." + a_, v)
 cmds.setAttr(sky_s + ".color", *L3(PAPER), type="double3")
 try_set(sky_s + ".aiAov", "sky", type="string")
@@ -683,7 +742,7 @@ for i, (dx, dz) in enumerate(((22, -2), (20, -14))):
 
 # dust drifting in the window beam near the lens (small closed loops: seamless), blurred into oval bokeh
 dust_m = cmds.shadingNode("aiStandardSurface", asShader=True, name="PLATE_dust_MTL")
-cmds.setAttr(dust_m + ".baseColor", 0.9, 0.88, 0.85, type="double3")
+cmds.setAttr(dust_m + ".baseColor", 0.9, 0.88, 0.85, type="double3")      # lit: rides the light lift
 cmds.setAttr(dust_m + ".specular", 0.3)
 try_set(dust_m + ".sheen", 0.6)
 dust_sg = sg_for(dust_m, [])
@@ -746,7 +805,7 @@ try:
     im = cmds.createNode("aiImagerLensEffects", name="PLATE_bloom")
     set_any(im, ["bloomStrength", "bloom_strength"], BLOOM["strength"])
     set_any(im, ["bloomRadius", "bloom_radius"], BLOOM["radius"])
-    set_any(im, ["bloomThreshold", "bloom_threshold"], BLOOM["threshold"])
+    set_any(im, ["bloomThreshold", "bloom_threshold"], BLOOM["threshold"] * max(PAPER_SCENE))      # never the paper
     set_any(im, ["vignetting", "vignetteStrength"], 0.0)          # vignette is done in comp
     cmds.connectAttr(im + ".message", "defaultArnoldRenderOptions.imagers[0]", force=True)
 except Exception as e:

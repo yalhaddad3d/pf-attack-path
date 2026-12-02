@@ -170,15 +170,15 @@ NET=[  # grey paths read off the reference (image px)
  dict(kind='path',pts=[(836,633),(885,635),(917,648)]),
  dict(kind='path',pts=[(779,487),(835,545),(903,600),(1014,724),(1105,781),(1139,797)]),
  dict(kind='path',pts=[(508,797),(508,741),(503,690),(536,647),(566,602),(611,581),(629,536),(710,520),(770,514)]),
- dict(kind='link',pts=[(437,650),(531,636)]), dict(kind='link',pts=[(437,650),(485,650)]), dict(kind='link',pts=[(437,650),(470,690)]),
- dict(kind='link',pts=[(437,650),(505,570)]), dict(kind='link',pts=[(502,389),(640,360)]), dict(kind='link',pts=[(502,389),(650,382)]),
- dict(kind='link',pts=[(502,389),(572,462)]), dict(kind='link',pts=[(502,389),(437,650)]),
+
+
+
 ]
-STRAYS=[(437,650),(502,389)]
+STRAYS=[]      # the two floating hosts and their faint links read as a structure in 3D: left out
 netpts=[p for n in NET if n['kind']=='path' for p in n['pts'][1:-1]]
 nodes=[]
 for x,y,d,l in s['nodes']:
-    if any(abs(x-a)<6 and abs(y-b)<6 for a,b in netpts+[(531,636)]+STRAYS): continue
+    if any(abs(x-a)<6 and abs(y-b)<6 for a,b in netpts+[(531,636),(437,650),(502,389)]): continue
     if any(abs(x-a)<9 and abs(y-b)<9 for a,b in ROUTE_PX): continue
     if (x-OX<12 or x-OX>1122) and y-OY>775: continue      # the screenshot's rounded corners
     nodes.append([x-OX,y-OY,round(min(1,d),3)])
