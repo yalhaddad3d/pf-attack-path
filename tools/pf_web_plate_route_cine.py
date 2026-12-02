@@ -71,7 +71,8 @@ DIRT = 0.35                         # lens dirt roughness at full smudge
 # ---- look (sRGB 0-255) ----
 PAPER = (242, 243, 238)
 INK = (40, 40, 38)
-LINE_GAIN = 0.8
+LINE_GAIN = 2.2                    # 0.8 on the web. Arnold's 1 px tubes + the Abbe 1.24 lens (which splits each
+                                   # line into R/G/B copies) need this much more ink to read like the reference
 NET = (110, 111, 108)
 PATH_LIT, PATH_DIM = (78, 78, 77), (200, 201, 197)
 HAZE = 0.0008                       # was 0.0025: it greyed the whole frame
@@ -434,7 +435,7 @@ def path_flat(name):
 
 
 sg_for(grid_shader(), KIND.get("grid", []))
-sg_for(const_flat("PLATE_net", NET, 0.34), KIND.get("net", []))
+sg_for(const_flat("PLATE_net", NET, 0.7), KIND.get("net", []))
 sg_for(const_flat("PLATE_link", INK, 0.07), KIND.get("link", []))
 sg_for(path_flat("PLATE_route"), KIND.get("route", []))
 
