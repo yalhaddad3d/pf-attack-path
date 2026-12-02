@@ -94,7 +94,7 @@ polyline(data["route"], "route", [1.0] * len(data["route"]))
 # cube sizes: ~ref px at their depth (1 ref px = dist * 2 tan(vfov/2) / 791)
 k1 = 2 * math.tan(math.radians(data["camera"]["vfov"]) / 2) / data["camera"]["ref"][1]
 for h in data["hosts"]:
-    point(h, "host", min(0.8, h[3] * 1.5), 4.0 * k1 * math.dist(h, C))
+    point(h[:3], "host", min(0.8, h[3] * 1.5), 4.0 * k1 * math.dist(h[:3], C))
 for p in data["netnodes"] + data["strays"]:
     point(p, "netnode", 0.8, 5.2 * k1 * math.dist(p, C))
 for i, p in enumerate(data["route"]):
