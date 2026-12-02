@@ -97,44 +97,6 @@
         "dust": 260,
         "cam": 28.0
       }
-    },
-    {
-      "v": 6,
-      "file": "pf_network_v006.json",
-      "source": "pf_generator_curtain.py (same code as Houdini /obj/pf_web_curtain)",
-      "layout": "curtain",
-      "date": "2026-12-02",
-      "params": {
-        "seed": 812,
-        "warp": 114,
-        "weft": 34,
-        "band": 0.3,
-        "ripple": 1.0,
-        "hosts": 95,
-        "links": 0.6,
-        "dust": 500,
-        "yaw": 0.0,
-        "pitch": 5.7,
-        "focal": 35.0
-      }
-    },
-    {
-      "v": 7,
-      "file": "pf_network_v007.json",
-      "source": "pf_generator_terrain.py (same code as Houdini /obj/pf_web_terrain)",
-      "layout": "terrain",
-      "date": "2026-12-02",
-      "params": {
-        "seed": 31,
-        "rows": 150,
-        "cols": 74,
-        "warp": 0.8,
-        "summit": 4.8,
-        "contours": 11,
-        "hosts": 90,
-        "links": 0.35,
-        "strays": 7
-      }
     }
   ],
   "cameras": [
@@ -219,6 +181,15 @@
       "layout": "sphere",
       "frames": 384,
       "preview": true,
+      "date": "2026-12-02"
+    }
+  ],
+  "routes": [
+    {
+      "v": 1,
+      "file": "pf_route_v001.json",
+      "layout": "route",
+      "source": "pf_generator_route.py (same code as Houdini /obj/pf_web_route) on pf_ref_trace_v001.json",
       "date": "2026-12-02"
     }
   ]

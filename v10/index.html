@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pathfynder · See The Route. v10</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* V10  the light hero, 1:1: "See The Route. Stop The Attack."
+   PICTURE the reference frame traced line for line (every survey line with its own ink, the grey sub-paths, hosts,
+           specks) and lifted onto a 3D landform through the render camera (Houdini /obj/pf_web_route): from the home
+           camera it is the reference; move and it is a real land, a dome where the contour rings are, a fold up to DC-03.
+   MOTION  16 s seamless loop. The attack path draws itself from 10.7.205.251 up to DC-03 while a survey scan sweeps
+           the land with it; signals run the drawn path and the grey sub-paths; DC-03 locks in the crosshair with a
+           pulse; the camera breathes around the land. At 8 s everything sits exactly on the reference.
+   PLATE   when an Arnold render exists it plays behind the labels; grab the land and it crossfades to live WebGL.
+   UNITS   one design unit = one pixel of the 1134 x 791 reference, scaled to the window (--u). */
+:root{--bg:#f2f3ee;--ink:#0d0d0d;--u:1px;--hair:rgba(13,13,13,.3)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
+body{font-family:Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+#plate{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:right center;z-index:0;opacity:0;transition:opacity .9s}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;z-index:1;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+.hair{position:fixed;z-index:2;left:0;top:0;background:var(--hair);pointer-events:none;will-change:transform}
+#hx{right:0;height:1px}#hy{width:1px;height:calc(var(--u)*700)}
+#labels{position:fixed;inset:0;pointer-events:none;z-index:3}
+.lab{position:absolute;left:0;top:0;height:0;display:flex;align-items:center;white-space:nowrap;will-change:transform,opacity;
+  font:600 calc(var(--u)*7.6)/1 Geist,system-ui,sans-serif;letter-spacing:-.01em;color:#1c1c1c}
+.lab span{transform:translateY(calc(var(--u)*-.3))}
+.lab.ip span{margin-left:calc(var(--u)*7)}
+.lab.host span,.lab.ctx span{margin-left:calc(var(--u)*10)}
+.lab.ctx{color:#8d8e8a;font-weight:500}
+.box{position:absolute;left:0;top:0;pointer-events:none;will-change:transform,opacity}
+.box.dc{width:calc(var(--u)*13);height:calc(var(--u)*13);margin:calc(var(--u)*-6.5) 0 0 calc(var(--u)*-6.5);background:#3a3a3a;
+  padding:calc(var(--u)*1)}
+.box.dc i{display:block;width:100%;height:100%;border:calc(var(--u)*1.1) solid;border-color:#dcdcda #a9a9a6 #a9a9a6 #dcdcda;background:#000;
+  box-shadow:inset 0 0 0 calc(var(--u)*1) #5b5b59}
+.box.entry{width:calc(var(--u)*12);height:calc(var(--u)*12);margin:calc(var(--u)*-6) 0 0 calc(var(--u)*-6);
+  border:calc(var(--u)*1.2) solid #8f908c;background:rgba(70,70,68,.55);box-shadow:inset 0 calc(var(--u)*-1.6) 0 #d9d9d6}
+#pulse{position:absolute;left:0;top:0;border:1px solid #1a1a1a;pointer-events:none;opacity:0;will-change:transform,opacity}
+header{position:fixed;z-index:6;top:0;left:0;right:0;height:calc(var(--u)*62);pointer-events:none}
+header a,header svg{pointer-events:auto}
+.logo{position:absolute;left:calc(var(--u)*19);top:calc(var(--u)*17);width:calc(var(--u)*12.5);height:auto;display:block}
+nav{position:absolute;top:calc(var(--u)*30.5);left:0;height:0;font:500 calc(var(--u)*9.4)/1 Geist,system-ui,sans-serif;letter-spacing:.115em;text-transform:uppercase}
+nav a{position:absolute;top:0;transform:translateY(-50%);color:var(--ink);text-decoration:none;display:flex;align-items:center;white-space:nowrap}
+nav a i{width:calc(var(--u)*7.5);height:calc(var(--u)*7.5);background:var(--ink);display:block;margin-right:calc(var(--u)*19.5)}
+#n1{right:calc(var(--u)*22)}#n2{left:calc(var(--u)*18)}
+.cta{position:absolute;right:calc(var(--u)*19);top:calc(var(--u)*15);width:calc(var(--u)*76);height:calc(var(--u)*32);border-radius:calc(var(--u)*4);
+  background:var(--ink);color:#f4f4f0;font:500 calc(var(--u)*9.6)/1 Geist,system-ui,sans-serif;text-decoration:none;display:grid;place-items:center;letter-spacing:-.005em}
+.hero{position:fixed;z-index:4;left:calc(var(--u)*19);top:calc(var(--u)*140);pointer-events:none}
+.hero h1{margin:0;font-weight:400;font-size:calc(var(--u)*47.3);line-height:calc(var(--u)*49);letter-spacing:-.034em;margin-left:calc(var(--u)*-1.5)}
+.hero p{margin:calc(var(--u)*34.5) 0 0;width:auto;white-space:nowrap;font-size:calc(var(--u)*11.9);line-height:calc(var(--u)*17);letter-spacing:-.018em;color:#3b3c39}
+.hero a{pointer-events:auto;margin-top:calc(var(--u)*24.5);display:flex;align-items:center;justify-content:space-between;width:calc(var(--u)*114);height:calc(var(--u)*32);
+  background:var(--ink);color:#f4f4f0;text-decoration:none;font:500 calc(var(--u)*10.2)/1 Geist,system-ui,sans-serif;padding:0 calc(var(--u)*13);border-radius:calc(var(--u)*4);letter-spacing:-.005em}
+.hero a svg{width:calc(var(--u)*10);height:calc(var(--u)*10)}
+.src{position:fixed;z-index:5;left:calc(var(--u)*19);bottom:calc(var(--u)*16);font:calc(var(--u)*8)/1.4 "Geist Mono",monospace;color:rgba(13,13,13,.38);letter-spacing:.04em;
+  display:flex;align-items:center;gap:calc(var(--u)*7)}
+.src i{width:5px;height:5px;background:rgba(13,13,13,.3);display:block}.src.arnold i{background:var(--ink)}
+#load{position:fixed;inset:0;display:grid;place-items:center;font:12px "Geist Mono",monospace;color:#6b6c68;z-index:9;transition:opacity .6s;pointer-events:none}
+@media(max-aspect-ratio:1/1){nav{display:none}.hero{top:calc(var(--u)*110)}.src{display:none}}
+html.clean header,html.clean .hero,html.clean .src,html.clean #labels,html.clean .hair{display:none!important}
+html.still .src{display:none}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<video id="plate" muted loop playsinline preload="auto" aria-hidden="true"></video>
+<div id="load">Loading the land…</div>
+<div class="hair" id="hx"></div><div class="hair" id="hy"></div>
+<div id="labels" aria-hidden="true"><div id="pulse"></div></div>
+<header>
+  <svg class="logo" viewBox="0 0 12.5 27.5" aria-label="Pathfynder"><g fill="none" stroke="#0d0d0d" stroke-width="1.5"><path d="M3 24.5V11.5l7-6"/><path d="M3 14.5l7-1.5"/><path d="M10 5.5v7.5"/></g>
+    <g fill="#0d0d0d"><circle cx="3" cy="24.5" r="2.6"/><circle cx="3" cy="11.5" r="2.6"/><circle cx="10" cy="3" r="2.6"/><circle cx="10" cy="13" r="2.6"/></g></svg>
+  <nav id="nav"><a href="#" id="n1"><i></i>See the path</a><a href="#" id="n2">Change the outcome</a></nav>
+  <a class="cta" href="#">Contact Us</a>
+</header>
+<main class="hero">
+  <h1>See The Route.<br>Stop The Attack.</h1>
+  <p>Our operators reveal real attack paths,<br>connect the risks, and help your<br>team build stronger defenses.</p>
+  <a href="#">Learn More <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5h7.5M5.2 1.6 8.6 5 5.2 8.4" fill="none" stroke="#f4f4f0" stroke-width="1.1"/></svg></a>
+</main>
+<div class="src" id="src"><i></i><span>LIVE · WEBGL</span></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const DATA = '../data/';
+const QS = new URLSearchParams(location.search);
+const FORCE_LIVE = QS.has('live'), OVERLAY = QS.has('overlay');
+const STILL = QS.has('still'), SEEK = STILL ? 8 : QS.has('t') ? +QS.get('t') : null;
+if (QS.has('clean')) document.documentElement.classList.add('clean');
+if (STILL) document.documentElement.classList.add('still');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---- the loop (same maths in the Maya plate script pf_web_plate_route.py; a plate json overrides these)
+// HOME_T: the instant everything sits exactly on the reference (camera home, path drawn, no scan, no pulse)
+let TIM = {loop: 16, home: 8, route: [1.0, 6.2], lit_in: [0.0, 0.6], lit_out: [14.6, 15.8], scan: [0.6, 6.6], pulse: [6.2, 7.6]};
+let CAMP = {orbit: 3.2, tilt: 1.1, dolly: 0.025, shake: 0.05};
+let SIGS = {route: {spacing: 5, speed: 3.2, length: 1.2, beads: 7, head: 6.5}, net: {spacing: 7, speed: 1.4, length: .8, beads: 4, head: 3.2}};
+const INK = [40, 40, 38], PAPER = [242, 243, 238];
+const ss = (a, b, x) => { const t = Math.min(Math.max((x - a) / Math.max(b - a, 1e-9), 0), 1); return t * t * (3 - 2 * t); };
+const litAt = t => ss(TIM.lit_in[0], TIM.lit_in[1], t) * (1 - ss(TIM.lit_out[0], TIM.lit_out[1], t)) + (t < TIM.lit_in[0] ? 0 : 0);
+const hsh = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+const lin = c => { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; };
+const col3 = a => new THREE.Color().setRGB(lin(a[0]), lin(a[1]), lin(a[2]), THREE.LinearSRGBColorSpace);
+// every motion term is a whole number of sines per loop with zero phase at HOME_T: seamless, and exact at home
+const ph = (t, k = 1) => 2 * Math.PI * k * (t - TIM.home) / TIM.loop;
+function camOffset(t) {   // yaw (deg), pitch (deg), dolly (share of distance)
+  return [CAMP.orbit * Math.sin(ph(t)) + .35 * CAMP.orbit * Math.sin(ph(t, 2)),
+          CAMP.tilt * Math.sin(ph(t, 2)),
+          CAMP.dolly * Math.sin(ph(t, 1)) * Math.cos(ph(t, 1)) * 2];
+}
+function shakeAt(t) {     // handheld noise (deg): looped sines, zero at home
+  return [0, 1].map(ax => CAMP.shake * [[3, .5], [5, .3], [8, .15], [13, .07]].reduce((v, [k, a]) =>
+    v + a * Math.sin(ph(t, k)) * (hsh(ax + 1, k) < .5 ? -1 : 1), 0));
+}
+
+// ---------------------------------------------------------------- renderer, camera (the reference frame = the render camera's full frame)
+const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+let REF = [1134, 791], VFOV = 26;
+const camera = new THREE.PerspectiveCamera(VFOV, REF[0] / REF[1], .1, 2000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .08; controls.enablePan = false; controls.enableZoom = true;
+controls.rotateSpeed = .45; controls.minDistance = 20; controls.maxDistance = 70; controls.maxPolarAngle = Math.PI * .46;
+const world = new THREE.Group(); scene.add(world);
+// framing: height fits, the land stays anchored to the right edge (as in the reference); past 2:1 the width fits
+let VIEW = {x: 0, y: 0, w: 1134, h: 791, s: 1};
+function frameView() {
+  const a = innerWidth / innerHeight;
+  let w, h;
+  if (a <= 2) { h = REF[1]; w = h * a; } else { w = REF[1] * 2; h = w / a; }
+  VIEW = {x: REF[0] - w, y: (REF[1] - h) / 2, w, h, s: innerHeight / h};
+  camera.aspect = REF[0] / REF[1]; camera.fov = VFOV;
+  camera.setViewOffset(REF[0], REF[1], VIEW.x, VIEW.y, w, h);
+  camera.updateProjectionMatrix();
+  document.documentElement.style.setProperty('--u', VIEW.s + 'px');
+}
+
+// ---------------------------------------------------------------- lines: screen-space quads, ink per vertex
+const LU = {uRes: {value: new THREE.Vector2(1, 1)}, uS: {value: 1}, uProg: {value: 0}, uLit: {value: 0},
+  uScanO: {value: new THREE.Vector3()}, uScanR: {value: -99}, uScanK: {value: 0}};
+function lineMat({color, px, gain = 1, path = 0, dim = null, scan = 0}) {
+  return new THREE.ShaderMaterial({
+    uniforms: {...LU, uColor: {value: color}, uDimC: {value: dim || color}, uW: {value: px}, uGain: {value: gain}, uPath: {value: path}, uScan: {value: scan}},
+    vertexShader: `attribute vec3 a; attribute vec3 b; attribute vec2 kk; attribute vec2 arc;
+      uniform vec2 uRes; uniform float uW; uniform float uS; uniform vec3 uScanO; uniform float uScanR; uniform float uScanK; uniform float uScan;
+      varying float vSide; varying float vHalf; varying float vInk; varying float vArc; varying float vCover; varying float vBoost;
+      void main(){ vec2 corner = position.xy;
+        vec4 ca = projectionMatrix * modelViewMatrix * vec4(a, 1.), cb = projectionMatrix * modelViewMatrix * vec4(b, 1.);
+        vec2 sa = ca.xy / ca.w * .5 * uRes, sb = cb.xy / cb.w * .5 * uRes, d = sb - sa;
+        float len = length(d); d = len > 1e-4 ? d / len : vec2(1., 0.); vec2 n = vec2(-d.y, d.x);
+        float w = uW * uS; vCover = clamp(w, 0., 1.); float wq = max(w, 1.), h = wq * .5 + 1.;
+        vec4 c = mix(ca, cb, corner.x);
+        vec2 off = (n * corner.y * h + d * (corner.x * 2. - 1.) * h * .5) / (.5 * uRes) * c.w;
+        gl_Position = c + vec4(off, 0., 0.);
+        vSide = corner.y * h; vHalf = wq * .5; vInk = mix(kk.x, kk.y, corner.x); vArc = mix(arc.x, arc.y, corner.x);
+        vec3 p = mix(a, b, corner.x); float r = distance(p.xz, uScanO.xz);
+        vBoost = uScan * uScanK * (exp(-pow((r - uScanR) / 1.1, 2.)) + .35 * smoothstep(uScanR, uScanR - 6., r) * step(r, uScanR));
+      }`,
+    fragmentShader: `uniform vec3 uColor; uniform vec3 uDimC; uniform float uGain; uniform float uPath; uniform float uProg; uniform float uLit;
+      varying float vSide; varying float vHalf; varying float vInk; varying float vArc; varying float vCover; varying float vBoost;
+      void main(){
+        vec3 col = uColor;
+        if (uPath > 0.) { float m = (1. - smoothstep(uProg, uProg + .004, vArc)) * uLit; col = mix(uDimC, uColor, m); }
+        float ink = clamp(vInk * uGain * (1. + vBoost * 1.6), 0., 1.);
+        float a = clamp(vHalf + .5 - abs(vSide), 0., 1.) * vCover * ink;
+        gl_FragColor = vec4(col * a, a);
+      }`,
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor});
+}
+const QUAD = (() => { const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, -1, 0, 1, 1, 0, 0, 1, 0], 3)); return g; })();
+function segments(list, mat, order = 0) {
+  const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', QUAD.getAttribute('position'));
+  const n = list.length, A = new Float32Array(n * 3), B = new Float32Array(n * 3), K = new Float32Array(n * 2), S = new Float32Array(n * 2);
+  list.forEach((s, i) => { A.set(s.a, i * 3); B.set(s.b, i * 3); K[i * 2] = s.ka; K[i * 2 + 1] = s.kb; S[i * 2] = s.sa ?? -1; S[i * 2 + 1] = s.sb ?? -1; });
+  g.setAttribute('a', new THREE.InstancedBufferAttribute(A, 3)); g.setAttribute('b', new THREE.InstancedBufferAttribute(B, 3));
+  g.setAttribute('kk', new THREE.InstancedBufferAttribute(K, 2)); g.setAttribute('arc', new THREE.InstancedBufferAttribute(S, 2));
+  g.instanceCount = n;
+  const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = order; world.add(mesh); return mesh;
+}
+
+// ---------------------------------------------------------------- points: square nodes, specks, signals
+const PU = {uS: LU.uS, uProg: LU.uProg, uLit: LU.uLit, uDpr: {value: 1}};
+function pointMat() {
+  return new THREE.ShaderMaterial({
+    uniforms: {...PU},
+    vertexShader: `attribute float size; attribute vec4 color; attribute vec4 color2; attribute vec2 lit;
+      uniform float uS; uniform float uDpr; uniform float uProg; uniform float uLit;
+      varying vec4 vC;
+      void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        vec4 c = color;
+        if (lit.x > 0.) { float m = (1. - step(uProg + .001, lit.y)) * uLit; c = mix(color2, color, m); }
+        vC = c; float px = size * uS * uDpr; gl_PointSize = px > 0. ? max(px, 1.) : 0.; }`,
+    fragmentShader: `varying vec4 vC; void main(){ gl_FragColor = vec4(vC.rgb * vC.a, vC.a); }`,
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor});
+}
+function points(list, order = 0) {
+  const g = new THREE.BufferGeometry(), n = list.length;
+  const P = new Float32Array(n * 3), S = new Float32Array(n), C = new Float32Array(n * 4), C2 = new Float32Array(n * 4), L = new Float32Array(n * 2);
+  list.forEach((q, i) => { P.set(q.p.slice(0, 3), i * 3); S[i] = q.s; C.set(q.c, i * 4); C2.set(q.c2 || q.c, i * 4); L.set(q.lit || [0, 0], i * 2); });
+  for (const [k, v, s] of [['position', P, 3], ['size', S, 1], ['color', C, 4], ['color2', C2, 4], ['lit', L, 2]]) g.setAttribute(k, new THREE.BufferAttribute(v, s));
+  const o = new THREE.Points(g, pointMat()); o.frustumCulled = false; o.renderOrder = order; world.add(o); return o;
+}
+const rgba = (c, a) => { const k = col3(c); return [k.r, k.g, k.b, a]; };
+
+// ---------------------------------------------------------------- build the land from the Houdini network
+let W = null;
+const TGT = new THREE.Vector3(), HOME = new THREE.Vector3();
+function poly(pts) { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2])); return {pts, cum, L: cum[cum.length - 1]}; }
+function at(pl, d) { d = Math.max(0, Math.min(pl.L, d)); const {pts, cum} = pl;
+  for (let i = 0; i < cum.length - 1; i++) if (cum[i + 1] >= d) { const t = (d - cum[i]) / Math.max(cum[i + 1] - cum[i], 1e-9), a = pts[i], b = pts[i + 1];
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  return pts[pts.length - 1]; }
+
+function build(net) {
+  HOME.set(...net.camera.pos); TGT.set(...net.camera.target); VFOV = net.camera.vfov; REF = net.camera.ref;
+  renderer.setClearColor(col3(PAPER), 1);
+  // survey lines, each vertex with the reference's ink
+  const segs = [];
+  for (const fl of net.lines) for (let k = 4; k < fl.length; k += 4)
+    segs.push({a: [fl[k - 4], fl[k - 3], fl[k - 2]], b: [fl[k], fl[k + 1], fl[k + 2]], ka: fl[k - 1], kb: fl[k + 3]});
+  segments(segs, lineMat({color: col3(INK), px: 1.0, gain: .8, scan: 1}), 0);
+  // grey sub-paths and the faint links to the strays
+  const netSegs = (kind, ink) => net.net.filter(n => n.kind === kind).flatMap(n => n.pts.slice(1).map((b, k) => ({a: n.pts[k], b, ka: ink, kb: ink})));
+  segments(netSegs('path', .34), lineMat({color: col3([110, 111, 108]), px: 1.6, scan: 1}), 1);
+  segments(netSegs('link', .07), lineMat({color: col3(INK), px: .9}), 1);
+  // hosts (ink from the reference), sub-path nodes, strays, specks
+  points(net.hosts.map(h => ({p: h, s: 4, c: rgba([130, 131, 127], Math.min(.8, h[3] * 1.5))})), 2);
+  points(net.dust.map(d => ({p: d, s: 1.2, c: rgba(INK, Math.min(1, d[3] * 2))})), 2);
+  const nn = net.netnodes.concat(net.strays);
+  points(nn.map(p => ({p, s: 5.2, c: rgba([178, 179, 175], .8)})), 2);
+  points(nn.map(p => ({p, s: 2.2, c: rgba([110, 111, 108], .8)})), 3);
+  // the attack path
+  const route = poly(net.route);
+  segments(route.pts.slice(1).map((b, k) => ({a: route.pts[k], b, ka: 1, kb: 1, sa: route.cum[k] / route.L, sb: route.cum[k + 1] / route.L})),
+    lineMat({color: col3([78, 78, 77]), dim: col3([200, 201, 197]), px: 1.9, path: 1}), 4);
+  const mids = route.pts.map((p, k) => ({p, k})).filter(({k}) => k > 0 && k < route.pts.length - 1);
+  points(mids.map(({p, k}) => ({p, s: 7.4, c: [.02, .02, .02, .6], c2: rgba([200, 201, 197], .9), lit: [1, route.cum[k] / route.L]})), 5);
+  // signals: lanes on the drawn path (dark) and the grey sub-paths (grey)
+  const lanes = [];
+  const lane = (pl, P, kind, phase = () => 0) => { const n = Math.max(1, Math.ceil((pl.L + P.length) / P.spacing));
+    for (let i = 0; i < n; i++) for (let b = 0; b < P.beads; b++) lanes.push({pl, P, n, i, b, kind, ph: phase(i)}); };
+  lane(route, SIGS.route, 'route');
+  net.net.filter(n => n.kind === 'path').forEach((n, j) => {
+    const pl = poly(n.pts);
+    const P = {...SIGS.net, speed: SIGS.net.speed * (.6 + .8 * hsh(j, 0)), spacing: SIGS.net.spacing * (.8 + .6 * hsh(j, 99))};
+    lane(pl, P, 'net', i => hsh(j, i + 1) * P.spacing);
+  });
+  const sig = points(lanes.map(() => ({p: [0, -999, 0], s: 0, c: [0, 0, 0, 0]})), 6);
+  // HTML: labels, DC-03 and the entry box, the pulse
+  const host = document.getElementById('labels');
+  const mk = (cls, html) => { const el = document.createElement('div'); el.className = cls; el.innerHTML = html; host.appendChild(el); return el; };
+  const labels = net.labels.map(l => {
+    const el = mk('lab ' + l.kind, '<span></span>'); el.firstChild.textContent = l.text;
+    return {el, p: new THREE.Vector3(...net.route[l.at]), arc: route.cum[l.at] / route.L, at: l.at};
+  });
+  for (const c of net.ctx) { const el = mk('lab ctx', '<span></span>'); el.firstChild.textContent = c.text; labels.push({el, p: new THREE.Vector3(...c.p), arc: -1}); }
+  const last = net.route.length - 1;
+  const boxes = [{el: mk('box dc', '<i></i>'), p: new THREE.Vector3(...net.route[last]), arc: 1},
+                 {el: mk('box entry', ''), p: new THREE.Vector3(...net.route[0]), arc: 0}];
+  // the survey scan rides out from the entry point as the path is drawn
+  LU.uScanO.value.set(...net.route[0]);
+  const reach = Math.max(...net.lines.flatMap(fl => { const out = []; for (let k = 0; k < fl.length; k += 16) out.push(Math.hypot(fl[k] - net.route[0][0], fl[k + 2] - net.route[0][2])); return out; }));
+  W = {route, lanes, sig, labels, boxes, reach, crown: new THREE.Vector3(...net.route[last])};
+}
+
+const HEADC = [[14, 14, 14], [150, 151, 146]], NHEADC = [[70, 71, 68], [190, 191, 186]];
+function updateSignals(t, prog, lit) {
+  const g = W.sig.geometry, P = g.getAttribute('position'), S = g.getAttribute('size'), C = g.getAttribute('color');
+  W.lanes.forEach((ln, idx) => {
+    const {pl, P: Q, n, i, b} = ln, k = 1 - b / Q.beads;
+    const d = ((t * Q.speed + i * Q.spacing + ln.ph) % (n * Q.spacing)) - b * Q.length / Q.beads;
+    let gt = 0;
+    if (d >= 0 && d <= pl.L) gt = ln.kind === 'route' ? (d <= prog * pl.L ? lit : 0) : 1;
+    // nothing moves on the reference frame itself: signals rest at home
+    gt *= 1 - Math.exp(-Math.pow((t - TIM.home) / 0.55, 2));
+    const p = at(pl, d); P.setXYZ(idx, p[0], p[1] + .03, p[2]);
+    S.setX(idx, gt * Q.head * (.35 + .65 * k));
+    const [hc, tc] = ln.kind === 'route' ? HEADC : NHEADC, kk = k * k;
+    C.setXYZW(idx, lin(tc[0] + (hc[0] - tc[0]) * kk), lin(tc[1] + (hc[1] - tc[1]) * kk), lin(tc[2] + (hc[2] - tc[2]) * kk), 1);
+  });
+  P.needsUpdate = S.needsUpdate = C.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- plate
+const video = document.getElementById('plate'), src = document.getElementById('src');
+let PLATE = null, plateReady = false, vMedia = 0, vWall = 0;
+function videoTime() {
+  const now = performance.now() / 1000;
+  if (video.currentTime !== vMedia) { vMedia = video.currentTime; vWall = now; }
+  return (vMedia + (video.paused ? 0 : Math.min(now - vWall, .1))) % TIM.loop;
+}
+async function getJSON(f) { const r = await fetch(DATA + f, {cache: 'no-cache'}); if (!r.ok) throw new Error(f + ' ' + r.status); return r.json(); }
+
+// ---------------------------------------------------------------- camera: home drift / viewer orbit / glide back
+let camMode = 'home', idle = 0, ret = null, dragging = false;
+const HOLD_T = 3.5, RET_T = 1.8, homeP = new THREE.Vector3();
+controls.addEventListener('start', () => { camMode = 'user'; ret = null; idle = 0; dragging = true; });
+controls.addEventListener('end', () => { idle = 0; dragging = false; });
+renderer.domElement.addEventListener('wheel', () => { if (camMode !== 'user') { camMode = 'user'; ret = null; } idle = 0; }, {passive: true});
+function camAt(t, out) {
+  const [yaw, pitch, dolly] = camOffset(t);
+  const v = HOME.clone().sub(TGT);
+  v.applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(yaw));
+  const side = new THREE.Vector3(0, 1, 0).cross(v).normalize();
+  v.applyAxisAngle(side, THREE.MathUtils.degToRad(pitch));
+  return out.copy(TGT).add(v.multiplyScalar(1 - dolly));
+}
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); frameView();
+  LU.uRes.value.set(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+  LU.uS.value = VIEW.s * renderer.getPixelRatio(); PU.uDpr.value = 1;
+  placeNav();
+}
+addEventListener('resize', resize);
+const nav = document.getElementById('nav');
+function placeNav() { if (W) nav.style.transform = `translateX(${((648 - VIEW.x) * VIEW.s).toFixed(1)}px)`; }
+
+const clock = new THREE.Clock(), tmp = new THREE.Vector3();
+const hx = document.getElementById('hx'), hy = document.getElementById('hy'), pulse = document.getElementById('pulse');
+let wallT = 0, plateK = 0;
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), .05);
+  if (!W) return;
+  wallT += reduce ? 0 : dt;
+  const usePlate = PLATE && plateReady && !FORCE_LIVE;
+  let t = SEEK != null ? SEEK % TIM.loop : usePlate ? videoTime() : wallT % TIM.loop;
+  if (reduce && SEEK == null) t = TIM.home;
+  const lit = litAt(t), prog = ss(TIM.route[0], TIM.route[1], t);
+  LU.uLit.value = lit; LU.uProg.value = prog;
+  // scan: a ring sweeping out from the entry point while the path is drawn (gone by home)
+  const sk = ss(TIM.scan[0], TIM.scan[0] + .5, t) * (1 - ss(TIM.scan[1] - 1, TIM.scan[1], t));
+  LU.uScanK.value = sk; LU.uScanR.value = ss(TIM.scan[0], TIM.scan[1], t) * (W.reach + 4);
+  camAt(t, homeP);
+  if (camMode === 'user') { if (!dragging) idle += dt; if (idle > HOLD_T) { camMode = 'return'; ret = {p: camera.position.clone(), k: 0}; } }
+  if (camMode === 'return') {
+    ret.k = Math.min(ret.k + dt / RET_T, 1); const e = ret.k * ret.k * (3 - 2 * ret.k);
+    const a = ret.p.clone().sub(TGT), b = homeP.clone().sub(TGT);
+    const q = new THREE.Quaternion().setFromUnitVectors(a.clone().normalize(), b.clone().normalize()), qe = new THREE.Quaternion().slerp(q, e);
+    camera.position.copy(TGT).add(a.normalize().applyQuaternion(qe).multiplyScalar(THREE.MathUtils.lerp(ret.p.distanceTo(TGT), b.length(), e)));
+    if (ret.k >= 1) camMode = 'home';
+  }
+  controls.target.copy(TGT);
+  if (camMode === 'home') camera.position.copy(homeP);
+  controls.update();
+  if (camMode === 'home') { camera.position.copy(homeP); camera.lookAt(TGT); const [tx, py] = shakeAt(t); camera.rotateX(THREE.MathUtils.degToRad(tx)); camera.rotateY(THREE.MathUtils.degToRad(py)); }
+  const want = usePlate && camMode === 'home' ? 1 : 0;
+  plateK += (want - plateK) * Math.min(dt * (want ? 2.2 : 9), 1);
+  if (SEEK != null && usePlate) plateK = 1;
+  video.style.opacity = OVERLAY ? 1 : plateK.toFixed(3);
+  renderer.domElement.style.opacity = OVERLAY ? .5 : (1 - plateK).toFixed(3);
+  src.classList.toggle('arnold', plateK > .5);
+  src.lastElementChild.textContent = plateK > .5 ? 'ARNOLD PLATE v' + String(PLATE.v).padStart(3, '0') : 'LIVE · WEBGL';
+  updateSignals(t, prog, lit);
+  renderer.render(scene, camera);
+  // HTML layer locked to the land
+  const proj = v => { tmp.copy(v).project(camera); return [(tmp.x * .5 + .5) * innerWidth, (-tmp.y * .5 + .5) * innerHeight, tmp.z < 1]; };
+  for (const L of W.labels) {
+    const [x, y, ok] = proj(L.p);
+    let o = ok ? 1 : 0;
+    if (L.arc >= 0) o *= .3 + .7 * (prog >= L.arc - .002 ? lit : 0);
+    L.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; L.el.style.opacity = o.toFixed(3);
+  }
+  for (const B of W.boxes) {
+    const [x, y, ok] = proj(B.p);
+    B.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    B.el.style.opacity = (ok ? .35 + .65 * (prog >= B.arc - .002 ? lit : 0) : 0).toFixed(3);
+  }
+  const [cx, cy] = proj(W.crown);   // the crosshair meets at DC-03
+  hx.style.transform = `translateY(${(cy - .5).toFixed(1)}px)`; hy.style.transform = `translateX(${(cx - .5).toFixed(1)}px)`;
+  const pk = (t - TIM.pulse[0]) / (TIM.pulse[1] - TIM.pulse[0]);
+  if (pk > 0 && pk < 1) {
+    const r = (7 + 26 * (1 - (1 - pk) ** 3)) * VIEW.s;
+    pulse.style.width = pulse.style.height = (2 * r).toFixed(1) + 'px';
+    pulse.style.transform = `translate(${(cx - r).toFixed(1)}px, ${(cy - r).toFixed(1)}px)`;
+    pulse.style.opacity = ((1 - pk) * .7 * lit).toFixed(3);
+  } else pulse.style.opacity = 0;
+}
+
+(async () => {
+  try {
+    const man = await getJSON('manifest.json');
+    const routes = man.routes || [];
+    if (!routes.length) throw new Error('no route network in manifest');
+    const plates = (man.plates || []).filter(p => p.layout === 'route');
+    let pj = null;
+    if (plates.length) { try { pj = await getJSON(plates[plates.length - 1].file); } catch (e) { console.warn(e); } }
+    const rv = pj ? routes.find(r => r.v === pj.network) || routes[routes.length - 1] : routes[routes.length - 1];
+    const net = await getJSON(rv.file);
+    if (pj) {
+      Object.assign(TIM, pj.timing); if (pj.signals) Object.assign(SIGS, pj.signals); if (pj.cam) Object.assign(CAMP, pj.cam);
+      PLATE = pj;
+      video.src = DATA + pj.video;
+      video.addEventListener('canplay', () => { plateReady = true; }, {once: true});
+      video.addEventListener('error', () => { PLATE = null; }, {once: true});
+      if (SEEK != null) { video.pause(); video.addEventListener('loadeddata', () => { video.currentTime = SEEK % TIM.loop; }, {once: true}); }
+      else video.play().catch(() => {});
+    }
+    build(net);
+    resize();
+    camAt(TIM.home, camera.position);
+    document.getElementById('load').style.opacity = 0;
+  } catch (e) { document.getElementById('load').textContent = 'Could not load the land: ' + e.message; console.error(e); }
+})();
+resize();
+frame();
+</script>
+</body>
+</html>
